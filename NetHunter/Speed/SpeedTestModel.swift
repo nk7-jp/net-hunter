@@ -96,7 +96,10 @@ final class ByteCounter: NSObject, URLSessionDataDelegate, URLSessionTaskDelegat
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
                     completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
-        lock.lock(); status = (response as? HTTPURLResponse)?.statusCode; lock.unlock()
+        let code = (response as? HTTPURLResponse)?.statusCode
+        lock.lock()
+        if status != 403 && status != 429 { status = code }   // keep a refusal once seen
+        lock.unlock()
         completionHandler(.allow)
     }
 }
@@ -258,7 +261,7 @@ final class SpeedTestModel {
         let session = URLSession(configuration: config, delegate: counter, delegateQueue: nil)
         defer { session.invalidateAndCancel() }
         let direction = upload ? "上り" : "下り"
-        let body = Data(count: 10_000_000)
+        let body = Data(count: 2_000_000)   // small bodies keep the upload flowing evenly
         let start = Date()
 
         // workers: keep requesting until time is up
