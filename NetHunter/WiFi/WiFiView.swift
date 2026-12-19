@@ -4,7 +4,7 @@ import SwiftUI
 struct WiFiView: View {
     @Environment(WiFiModel.self) private var model
     @State private var band: WiFiBand = .ghz5
-    @AppStorage("channelChart3D") private var chart3D = true
+    @AppStorage("channelChartStyle") private var chartStyle = "hump"
 
     var body: some View {
         ScrollView {
@@ -27,21 +27,30 @@ struct WiFiView: View {
                             }
                             .pickerStyle(.segmented)
                             .frame(width: 260)
-                            Picker("", selection: $chart3D) {
-                                Text("2D").tag(false)
-                                Text("3D").tag(true)
+                            Picker("", selection: $chartStyle) {
+                                Text("山").tag("hump")
+                                Text("帯").tag("lanes")
+                                Text("3D").tag("3d")
                             }
                             .pickerStyle(.segmented)
-                            .frame(width: 100)
+                            .frame(width: 150)
                         }
-                        if chart3D {
-                            ChannelChart3D(networks: model.networks.filter { $0.band == band }, band: band)
+                        let inBand = model.networks.filter { $0.band == band }
+                        switch chartStyle {
+                        case "3d":
+                            ChannelChart3D(networks: inBand, band: band)
                                 .frame(height: 380)
                             Text("ドラッグで回転、スクロールで拡大。強いネットワークほど奥に並びます。")
                                 .font(.caption).foregroundStyle(.secondary)
-                        } else {
-                            ChannelChart(networks: model.networks.filter { $0.band == band }, band: band)
-                                .frame(height: 260)
+                        case "lanes":
+                            ChannelLanes(networks: inBand, band: band)
+                            Text("1行に1つのネットワーク。横棒が使っているチャンネルの範囲、色が電波の強さ（緑 -60 以上・黄・橙・赤 -80 未満）です。")
+                                .font(.caption).foregroundStyle(.secondary)
+                        default:
+                            ChannelChart(networks: inBand, band: band)
+                                .frame(height: 280)
+                            Text("山にマウスを乗せると、名前・強さ・チャンネルが出ます。灰色は非公開のネットワークです。")
+                                .font(.caption).foregroundStyle(.secondary)
                         }
                     }
                 }
