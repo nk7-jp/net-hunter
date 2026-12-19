@@ -129,7 +129,7 @@ final class SpeedTestModel {
         }
     }
 
-    func start(wifi: CurrentWiFi, pauseScans: @escaping (Bool) -> Void) {
+    func start(wifi: CurrentWiFi, isScanning: @escaping () -> Bool = { false }, pauseScans: @escaping (Bool) -> Void) {
         guard !running else { return }
         points = []
         liveMbps = nil
@@ -144,6 +144,14 @@ final class SpeedTestModel {
         pauseScans(true)
         task = Task {
             defer { pauseScans(false) }
+            // A Wi-Fi scan takes the radio off the network for a few seconds; let one in progress finish first.
+            var waited = 0
+            while isScanning() && waited < 80 {
+                phase = .latency
+                try? await Task.sleep(for: .milliseconds(100))
+                waited += 1
+            }
+            if waited > 0 { try? await Task.sleep(for: .seconds(1)) }
             switch engine {
             case .cloudflare: await runCloudflare()
             case .apple: await runApple()

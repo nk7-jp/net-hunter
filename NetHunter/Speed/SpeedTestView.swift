@@ -19,7 +19,7 @@ struct SpeedTestView: View {
                     if model.running {
                         model.cancel()
                     } else {
-                        model.start(wifi: wifi.current) { paused in wifi.scansPaused = paused }
+                        model.start(wifi: wifi.current, isScanning: { wifi.scanning }) { paused in wifi.scansPaused = paused }
                     }
                 }
                 .buttonStyle(.borderedProminent)

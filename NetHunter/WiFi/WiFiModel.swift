@@ -173,7 +173,7 @@ final class WiFiModel: NSObject, CLLocationManagerDelegate {
         Task { await scan() }
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self else { return }
+                guard let self, !self.scansPaused else { return }
                 Task { await self.scan() }
             }
         }
