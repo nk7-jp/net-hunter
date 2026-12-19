@@ -50,7 +50,9 @@ struct ChannelChart3D: NSViewRepresentable {
         let bandChanged = !context.coordinator.key.hasPrefix(band.rawValue)
         context.coordinator.key = key
         build(into: context.coordinator.content)
-        if bandChanged || view.pointOfView === context.coordinator.camera {
+        // Keep the angle the user turned it to; reset only when the band changes.
+        if bandChanged {
+            view.pointOfView = context.coordinator.camera
             placeCamera(context.coordinator.camera, rows: networks.count)
         }
     }
