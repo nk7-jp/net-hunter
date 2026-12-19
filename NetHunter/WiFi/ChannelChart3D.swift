@@ -143,7 +143,7 @@ struct ChannelChart3D: NSViewRepresentable {
             node.position = SCNVector3(0, y(dbm), -depth + rowDepth / 2 - 0.5)
             root.addChildNode(node)
             root.addChildNode(label("\(dbm) dBm", size: 0.5, color: .secondaryLabelColor,
-                                    at: SCNVector3(-width / 2 - 2.6, y(dbm), -depth + rowDepth / 2 - 0.5)))
+                                    at: SCNVector3(width / 2 + 2.6, y(dbm), -depth + rowDepth / 2 - 0.5)))
         }
 
         // Name labels already placed (centre x, y, half width), to lift a new one above any it would cover.
