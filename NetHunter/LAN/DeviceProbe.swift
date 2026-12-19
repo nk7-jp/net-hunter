@@ -87,6 +87,7 @@ enum DeviceProbe {
         let model = d.bonjour?.model
         var kind: String?
         if d.isGateway { kind = "ルーター" }
+        else if d.isWiFiAP { kind = "Wi-Fi 親機（推測）" }
         else if types.contains("_googlecast") || ports.contains(8008) || ports.contains(8009) { kind = "テレビ・Chromecast" }
         else if types.contains("_ipp") || types.contains("_printer") || types.contains("_pdl-datastream") || ports.contains(9100) || ports.contains(631) { kind = "プリンター" }
         else if types.contains("_apple-mobdev2") || ports.contains(62078) { kind = "iPhone・iPad" }
@@ -101,6 +102,10 @@ enum DeviceProbe {
         else if ports.contains(53) && (ports.contains(80) || ports.contains(443)) { kind = "ネットワーク機器（ルーター・AP）" }
         else if d.isRandomMAC && ports.isEmpty && types.isEmpty { kind = "スマホ・PC（ランダム MAC）" }
         else if ports.contains(80) || ports.contains(443) || ports.contains(8080) { kind = "管理画面のある機器" }
+
+        if kind == nil, let vendor = d.vendor {
+            kind = vendor.localizedCaseInsensitiveContains("apple") ? "Apple 機器" : "\(vendor) の機器"
+        }
 
         switch (kind, model) {
         case let (k?, m?): return "\(k)：\(m)"

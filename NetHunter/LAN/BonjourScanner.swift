@@ -76,7 +76,11 @@ final class BonjourScanner: NSObject, NetServiceBrowserDelegate, NetServiceDeleg
         for ip in Set(ips) {
             var info = results[ip] ?? BonjourInfo()
             info.types.insert(type)
-            if !info.names.contains(service.name) { info.names.append(service.name) }
+            // _apple-mobdev2 names are "MAC@address" identifiers and _raop ones "MAC@Name"; keep only real names.
+            var name: String? = service.name
+            if type == "_apple-mobdev2" || type == "_companion-link" && service.name.contains("@") { name = nil }
+            if type == "_raop", let at = service.name.firstIndex(of: "@") { name = String(service.name[service.name.index(after: at)...]) }
+            if let name, !name.isEmpty, !info.names.contains(name) { info.names.append(name) }
             info.txt.merge(txt) { old, _ in old }
             info.hostName = info.hostName ?? service.hostName
             results[ip] = info

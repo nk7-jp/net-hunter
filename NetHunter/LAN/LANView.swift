@@ -2,13 +2,14 @@ import SwiftUI
 
 struct LANView: View {
     @Environment(LANScanner.self) private var scanner
+    @Environment(WiFiModel.self) private var wifi
     @State private var sortOrder = [KeyPathComparator(\LANDevice.ipValue)]
     @State private var selection: LANDevice.ID?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Button(scanner.scanning ? "調べています…" : "スキャン") { Task { await scanner.scan() } }
+                Button(scanner.scanning ? "調べています…" : "スキャン") { Task { await scanner.scan(currentBSSID: wifi.current.bssid) } }
                     .buttonStyle(.borderedProminent)
                     .disabled(scanner.scanning)
                 if scanner.scanning {
@@ -37,17 +38,17 @@ struct LANView: View {
                         if d.isGateway { Tag(text: "ルーター", color: .green) }
                     }
                 }
-                .width(min: 150, ideal: 190)
+                .width(min: 140, ideal: 165)
                 TableColumn("名前", value: \.hostnameSort) { d in
                     Text(d.hostname ?? "-").foregroundStyle(d.hostname == nil ? .secondary : .primary)
                 }
-                .width(min: 120, ideal: 200)
+                .width(min: 100, ideal: 150)
                 TableColumn("正体（推測）", value: \.guessSort) { d in
                     Text(d.guess ?? (d.openPorts == nil && scanner.scanning ? "調べています…" : "-"))
                         .foregroundStyle(d.guess == nil ? .secondary : .primary)
                         .help(d.guess ?? "")
                 }
-                .width(min: 140, ideal: 240)
+                .width(min: 130, ideal: 200)
                 TableColumn("メーカー", value: \.vendorSort) { d in
                     if d.isRandomMAC {
                         Text("ランダム MAC（スマホ・PC など）").foregroundStyle(.secondary)
@@ -55,11 +56,11 @@ struct LANView: View {
                         Text(d.vendor ?? "-").foregroundStyle(d.vendor == nil ? .secondary : .primary)
                     }
                 }
-                .width(min: 120, ideal: 220)
+                .width(min: 100, ideal: 150)
                 TableColumn("MAC アドレス", value: \.macSort) { d in
                     Text(d.mac ?? "-").monospaced().foregroundStyle(.secondary)
                 }
-                .width(min: 130, ideal: 150)
+                .width(min: 120, ideal: 135)
                 TableColumn("応答", value: \.latencySort) { d in
                     Text(d.latencyMs.map { String(format: "%.1f ms", $0) } ?? "ping なし")
                         .monospacedDigit()

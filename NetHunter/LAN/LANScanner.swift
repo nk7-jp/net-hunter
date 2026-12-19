@@ -14,6 +14,8 @@ struct LANDevice: Identifiable {
     var openPorts: [Int]?        // nil = not checked yet
     var webTitle: String?
     var guess: String?
+    /// Its MAC sits right next to the BSSID this Mac is connected to.
+    var isWiFiAP = false
 
     /// Phones and Macs use a random "private" MAC per network; such addresses have the locally administered bit set.
     var isRandomMAC: Bool {
@@ -36,7 +38,7 @@ final class LANScanner {
     private let vendors = VendorDatabase.shared
     private let bonjour = BonjourScanner()
 
-    func scan() async {
+    func scan(currentBSSID: String? = nil) async {
         guard !scanning else { return }
         scanning = true
         progress = 0
@@ -158,11 +160,27 @@ final class LANScanner {
                 }
             }
         }
-        for i in devices.indices { devices[i].guess = DeviceProbe.guess(devices[i]) }
+        for i in devices.indices {
+            if let bssid = currentBSSID, let mac = devices[i].mac, !devices[i].isSelf {
+                devices[i].isWiFiAP = Self.macsAreNeighbours(bssid, mac)
+            }
+            devices[i].guess = DeviceProbe.guess(devices[i])
+        }
 
         if vendors.failed { message = (message.map { $0 + " " } ?? "") + "メーカー名の一覧を取得できませんでした。" }
         progress = 1
         lastScan = Date()
+    }
+
+    /// Access points use addresses next to each other for their LAN port and each radio.
+    nonisolated static func macsAreNeighbours(_ a: String, _ b: String) -> Bool {
+        func value(_ mac: String) -> UInt64? {
+            let parts = NetInfo.normalizeMAC(mac).split(separator: ":").compactMap { UInt64($0, radix: 16) }
+            guard parts.count == 6 else { return nil }
+            return parts.reduce(0) { $0 << 8 | $1 } & ~(UInt64(0x02) << 40)
+        }
+        guard let x = value(a), let y = value(b) else { return false }
+        return (x > y ? x - y : y - x) <= 0x20
     }
 
     nonisolated static func pingOnce(_ ip: String) async -> Double? {

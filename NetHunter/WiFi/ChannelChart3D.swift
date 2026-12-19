@@ -9,6 +9,7 @@ struct ChannelChart3D: NSViewRepresentable {
 
     final class Coordinator {
         var key = ""
+        var placedRows = -1
         let content = SCNNode()
         let camera = SCNNode()
     }
@@ -50,10 +51,14 @@ struct ChannelChart3D: NSViewRepresentable {
         let bandChanged = !context.coordinator.key.hasPrefix(band.rawValue)
         context.coordinator.key = key
         build(into: context.coordinator.content)
-        // Keep the angle the user turned it to; reset only when the band changes.
-        if bandChanged {
-            view.pointOfView = context.coordinator.camera
-            placeCamera(context.coordinator.camera, rows: networks.count)
+        // Keep the angle the user turned it to; fit again only for a new band or the first real data.
+        let c = context.coordinator
+        if bandChanged || (c.placedRows <= 0 && !networks.isEmpty) {
+            view.pointOfView = c.camera
+            let size = view.bounds.size
+            let aspect = size.width > 10 && size.height > 10 ? Double(size.width / size.height) : 2.5
+            placeCamera(c.camera, aspect: aspect)
+            c.placedRows = networks.count
         }
     }
 
@@ -79,7 +84,9 @@ struct ChannelChart3D: NSViewRepresentable {
 
     private let width = 24.0      // scene units for the whole channel range
     private let height = 6.0      // -100 dBm … -20 dBm
-    private let rowDepth = 1.1
+    /// Rows get thinner when there are many, so the whole chart keeps the same depth.
+    private var rowDepth: Double { min(1.1, 12 / Double(max(networks.count, 1))) }
+    private var totalDepth: Double { Double(max(networks.count, 1)) * rowDepth }
 
     private func x(_ channel: Double) -> Double {
         (channel - range.lowerBound) / (range.upperBound - range.lowerBound) * width - width / 2
@@ -89,17 +96,29 @@ struct ChannelChart3D: NSViewRepresentable {
         max(0.05, (Double(rssi) + 100) / 80 * height)
     }
 
-    private func placeCamera(_ camera: SCNNode, rows: Int) {
-        let depth = Double(max(rows, 1)) * rowDepth
-        camera.position = SCNVector3(0, height * 1.6, depth / 2 + 24)
-        camera.look(at: SCNVector3(0, height * 0.3, -depth / 2 + 1))
+    private func placeCamera(_ camera: SCNNode, aspect: Double) {
+        let depth = totalDepth
+        let ty = height * 0.42, tz = -depth / 2 + rowDepth / 2
+        let target = SCNVector3(0, ty, tz)
+        let vfov = 40.0 * .pi / 180
+        let hfov = 2 * atan(tan(vfov / 2) * aspect)
+        let halfWidth = width / 2 + 2.2           // the channel range plus the dBm labels
+        let halfHeight = height / 2 + depth * 0.25 + 0.8
+        let distance = max(halfWidth / tan(hfov / 2), halfHeight / tan(vfov / 2)) + depth / 2
+        let elevation = 22.0 * .pi / 180
+        camera.position = SCNVector3(0, ty + distance * sin(elevation), tz + distance * cos(elevation))
+        camera.look(at: target)
     }
 
     private func build(into root: SCNNode) {
         root.childNodes.forEach { $0.removeFromParentNode() }
         // Strongest at the back, so weaker ones in front stay visible.
         let rows = networks.sorted { $0.rssi > $1.rssi }
-        let depth = Double(max(rows.count, 1)) * rowDepth
+        let depth = totalDepth
+        let rowDepth = self.rowDepth
+        // Name only the connected network and the strongest few visible ones, so labels don't pile up.
+        let labelled = Set(rows.filter { !$0.isHidden && $0.rssi >= -82 }.prefix(8).map(\.id))
+            .union(rows.filter(\.isCurrent).map(\.id))
 
         // floor and channel ticks
         let floor = SCNBox(width: width + 1, height: 0.02, length: depth + 1, chamferRadius: 0)
@@ -113,7 +132,7 @@ struct ChannelChart3D: NSViewRepresentable {
             let node = SCNNode(geometry: line)
             node.position = SCNVector3(x(Double(ch)), 0.005, -depth / 2 + rowDepth / 2)
             root.addChildNode(node)
-            root.addChildNode(label("\(ch)", size: 0.45, color: .secondaryLabelColor,
+            root.addChildNode(label("\(ch)", size: 0.6, color: .secondaryLabelColor,
                                     at: SCNVector3(x(Double(ch)), 0.05, rowDepth / 2 + 0.9)))
         }
         // dBm scale on the left
@@ -123,7 +142,7 @@ struct ChannelChart3D: NSViewRepresentable {
             let node = SCNNode(geometry: line)
             node.position = SCNVector3(0, y(dbm), -depth + rowDepth / 2 - 0.5)
             root.addChildNode(node)
-            root.addChildNode(label("\(dbm) dBm", size: 0.4, color: .secondaryLabelColor,
+            root.addChildNode(label("\(dbm) dBm", size: 0.5, color: .secondaryLabelColor,
                                     at: SCNVector3(-width / 2 - 1.6, y(dbm), -depth + rowDepth / 2 - 0.5)))
         }
 
@@ -144,8 +163,8 @@ struct ChannelChart3D: NSViewRepresentable {
                        controlPoint2: NSPoint(x: x1 - slope, y: 0))
             path.close()
             path.flatness = 0.05
-            let shape = SCNShape(path: path, extrusionDepth: rowDepth * 0.6)
-            let color = NSColor(n.isCurrent ? Color.blue : ChannelChart.color(for: n.displayName))
+            let shape = SCNShape(path: path, extrusionDepth: rowDepth * 0.65)
+            let color = n.isHidden ? NSColor.systemGray : NSColor(n.isCurrent ? Color.blue : ChannelChart.color(for: n.displayName))
             let material = SCNMaterial()
             material.diffuse.contents = color.withAlphaComponent(n.isCurrent ? 0.95 : 0.8)
             material.lightingModel = .physicallyBased
@@ -155,9 +174,11 @@ struct ChannelChart3D: NSViewRepresentable {
             node.position = SCNVector3(0, 0, z)
             root.addChildNode(node)
 
-            let name = n.displayName + (n.isCurrent ? "（接続中）" : "")
-            root.addChildNode(label("\(name)  \(n.rssi)", size: n.isCurrent ? 0.5 : 0.4, color: color,
-                                    at: SCNVector3((x0 + x1) / 2, top + 0.45, z)))
+            if labelled.contains(n.id) {
+                let name = n.displayName + (n.isCurrent ? "（接続中）" : "")
+                root.addChildNode(label("\(name) \(n.rssi)", size: n.isCurrent ? 0.75 : 0.6, color: color,
+                                        at: SCNVector3((x0 + x1) / 2, top + 0.5, z + rowDepth * 0.3)))
+            }
         }
     }
 
