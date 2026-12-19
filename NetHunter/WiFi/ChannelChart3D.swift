@@ -143,9 +143,11 @@ struct ChannelChart3D: NSViewRepresentable {
             node.position = SCNVector3(0, y(dbm), -depth + rowDepth / 2 - 0.5)
             root.addChildNode(node)
             root.addChildNode(label("\(dbm) dBm", size: 0.5, color: .secondaryLabelColor,
-                                    at: SCNVector3(-width / 2 - 1.6, y(dbm), -depth + rowDepth / 2 - 0.5)))
+                                    at: SCNVector3(-width / 2 - 2.6, y(dbm), -depth + rowDepth / 2 - 0.5)))
         }
 
+        // Name labels already placed (centre x, y, half width), to lift a new one above any it would cover.
+        var placed: [(x: Double, y: Double, half: Double)] = []
         for (i, n) in rows.enumerated() {
             let z = -Double(rows.count - 1 - i) * rowDepth
             let half = Double(n.widthMHz) / 5 / 2
@@ -176,8 +178,16 @@ struct ChannelChart3D: NSViewRepresentable {
 
             if labelled.contains(n.id) {
                 let name = n.displayName + (n.isCurrent ? "（接続中）" : "")
-                root.addChildNode(label("\(name) \(n.rssi)", size: n.isCurrent ? 0.75 : 0.6, color: color,
-                                        at: SCNVector3((x0 + x1) / 2, top + 0.5, z + rowDepth * 0.3)))
+                let text = "\(name) \(n.rssi)"
+                let size = n.isCurrent ? 0.75 : 0.6
+                let cx = (x0 + x1) / 2
+                let half = Double(text.count) * size * 0.55 / 2
+                var ly = top + 0.5
+                while placed.contains(where: { abs($0.x - cx) < $0.half + half && abs($0.y - ly) < size * 1.2 }) {
+                    ly += size * 1.3
+                }
+                placed.append((cx, ly, half))
+                root.addChildNode(label(text, size: size, color: color, at: SCNVector3(cx, ly, z + rowDepth * 0.3)))
             }
         }
     }
