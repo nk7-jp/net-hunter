@@ -1,0 +1,43 @@
+# Net Hunter
+
+Mac で使うネットワークの道具をまとめた、自分用のアプリ。Wi-Fi アナライザーに、ping・dig・LAN の機器一覧などを足していく。
+
+- 対応: macOS 14.2 以降
+- 言語: Swift / SwiftUI
+
+## ビルド方法
+
+Xcode のプロジェクトファイルは [XcodeGen](https://github.com/yonaskolb/XcodeGen) で `project.yml` から作る。
+
+```sh
+brew install xcodegen
+git clone https://github.com/nk7-jp/net-hunter.git
+cd net-hunter
+xcodegen generate
+open NetHunter.xcodeproj
+```
+
+Xcode で ⌘R を押すと起動する。署名は「Sign to Run Locally」なので、Apple Developer Program は不要。
+
+初回の起動時に位置情報の許可を求められる。macOS では、位置情報を許可しないと Wi-Fi のネットワーク名（SSID）と BSSID が読めない。あとから変える場合は、システム設定 › プライバシーとセキュリティ › 位置情報サービス で設定する。
+
+## ツール
+
+| ツール | 内容 |
+| --- | --- |
+| Wi-Fi | 接続中の RSSI・ノイズ・SNR・チャンネル・帯域幅・規格・リンク速度。RSSI とノイズ、リンク速度の変化のグラフ（直近10分）。周りの Wi-Fi の一覧と、帯域ごとのチャンネルの混み具合の図（10秒ごとに自動スキャン） |
+| Ping | 応答時間のグラフ、平均・最小・最大・ジッター・損失率。ルーターや 1.1.1.1 などをすぐ選べる |
+| DNS（dig） | レコードの種類と DNS サーバーを選んで `dig` を実行。+short・+trace・+dnssec。結果は履歴に残る |
+| LAN の機器 | 同じネットワークの全アドレスに ping を1回ずつ送り、ARP テーブルから IP・MAC を集める。名前は逆引きと mDNS、メーカー名は Wireshark の manuf 一覧（初回にダウンロードして保存） |
+
+## これから足すもの
+
+networkQuality（速度テスト）、traceroute、DNS サーバーの速さ比べ、ポート確認、自分の IP・DNS 設定、whois、HTTP ヘッダーと証明書、Bluetooth。
+
+## 構成
+
+- `NetHunter/App`: アプリ本体と、左のツール一覧
+- `NetHunter/Support`: コマンドの実行（`Shell`）と、経路・アドレスの取得（`NetInfo`）
+- `NetHunter/WiFi`: CoreWLAN で Wi-Fi の状態とスキャン結果を取る `WiFiModel` と表示
+- `NetHunter/Ping`, `NetHunter/DNS`, `NetHunter/LAN`: 各ツール
+- `scripts/make_icon.py`: アイコンを作る
