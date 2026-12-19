@@ -148,6 +148,8 @@ final class WiFiModel: NSObject, CLLocationManagerDelegate {
     var lastScan: Date?
     var scanError: String?
     var autoScan = true
+    /// Set during a speed test: scanning briefly takes the radio off the network and slows transfers.
+    var scansPaused = false
     var locationAllowed = false
     var locationDenied = false
 
@@ -198,7 +200,7 @@ final class WiFiModel: NSObject, CLLocationManagerDelegate {
     private func onTick() {
         refreshCurrent()
         tick += 1
-        if autoScan && tick % 10 == 0 && !scanning {
+        if autoScan && !scansPaused && tick % 10 == 0 && !scanning {
             Task { await scan() }
         }
     }

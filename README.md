@@ -26,13 +26,14 @@ Xcode で ⌘R を押すと起動する。署名は「Sign to Run Locally」な�
 | ツール | 内容 |
 | --- | --- |
 | Wi-Fi | 接続中の RSSI・ノイズ・SNR・チャンネル・帯域幅・規格・リンク速度。RSSI とノイズ、リンク速度の変化のグラフ（直近10分）。周りの Wi-Fi の一覧と、帯域ごとのチャンネルの混み具合の図（10秒ごとに自動スキャン） |
+| 速度テスト | Cloudflare（speed.cloudflare.com）の計測用アドレスで、応答時間・ジッター・下り・上り・負荷をかけている間の遅延を測る。Apple の networkQuality も選べる。結果は測ったときの Wi-Fi（SSID・帯域・チャンネル・強さ）と一緒に履歴に残る。計測中は Wi-Fi の自動スキャンを止める |
 | Ping | 応答時間のグラフ、平均・最小・最大・ジッター・損失率。ルーターや 1.1.1.1 などをすぐ選べる |
 | DNS（dig） | レコードの種類と DNS サーバーを選んで `dig` を実行。+short・+trace・+dnssec。結果は履歴に残る |
 | LAN の機器 | 同じネットワークの全アドレスに ping を1回ずつ送り、ARP テーブルから IP・MAC を集める。名前は逆引きと mDNS、メーカー名は Wireshark の manuf 一覧（初回にダウンロードして保存） |
 
 ## これから足すもの
 
-networkQuality（速度テスト）、traceroute、DNS サーバーの速さ比べ、ポート確認、自分の IP・DNS 設定、whois、HTTP ヘッダーと証明書、Bluetooth。
+traceroute、DNS サーバーの速さ比べ、ポート確認、自分の IP・DNS 設定、whois、HTTP ヘッダーと証明書、Bluetooth。
 
 ## 構成
 

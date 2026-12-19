@@ -1,13 +1,14 @@
 import SwiftUI
 
 enum Tool: String, CaseIterable, Identifiable {
-    case wifi, ping, dig, lan
+    case wifi, speed, ping, dig, lan
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .wifi: "Wi-Fi"
+        case .speed: "速度テスト"
         case .ping: "Ping"
         case .dig: "DNS（dig）"
         case .lan: "LAN の機器"
@@ -17,6 +18,7 @@ enum Tool: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .wifi: "wifi"
+        case .speed: "speedometer"
         case .ping: "waveform.path.ecg"
         case .dig: "magnifyingglass"
         case .lan: "network"
@@ -36,6 +38,7 @@ struct ContentView: View {
         } detail: {
             switch selection {
             case .wifi: WiFiView()
+            case .speed: SpeedTestView()
             case .ping: PingView()
             case .dig: DigView()
             case .lan: LANView()
