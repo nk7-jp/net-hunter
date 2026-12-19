@@ -103,9 +103,9 @@ struct ChannelChart3D: NSViewRepresentable {
         let vfov = 40.0 * .pi / 180
         let hfov = 2 * atan(tan(vfov / 2) * aspect)
         let halfWidth = width / 2 + 2.2           // the channel range plus the dBm labels
-        let halfHeight = height / 2 + depth * 0.25 + 0.8
+        let halfHeight = height / 2 + depth * 0.12 + 0.6
         let distance = max(halfWidth / tan(hfov / 2), halfHeight / tan(vfov / 2)) + depth / 2
-        let elevation = 22.0 * .pi / 180
+        let elevation = 18.0 * .pi / 180
         camera.position = SCNVector3(0, ty + distance * sin(elevation), tz + distance * cos(elevation))
         camera.look(at: target)
     }
