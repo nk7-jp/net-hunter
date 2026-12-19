@@ -1,3 +1,4 @@
+import AppKit
 import CoreLocation
 import CoreWLAN
 import Foundation
@@ -168,6 +169,12 @@ final class WiFiModel: NSObject, CLLocationManagerDelegate {
             MainActor.assumeIsolated { self?.onTick() }
         }
         Task { await scan() }
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                Task { await self.scan() }
+            }
+        }
     }
 
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
@@ -252,9 +259,14 @@ final class WiFiModel: NSObject, CLLocationManagerDelegate {
         }.value
         switch result {
         case .success(let list):
+            // macOS leaves out every SSID and BSSID while the app has not been in front yet.
+            if !list.isEmpty && list.allSatisfy({ $0.ssid == nil && $0.bssid == nil }) && locationAllowed {
+                scanError = "ネットワーク名を取得できませんでした（アプリが裏にあると起きます）。ウインドウをクリックすると取り直します。"
+                if networks.contains(where: { !$0.isHidden }) { return }   // keep the last named results
+            }
             await VendorDatabase.shared.loadIfNeeded()
             networks = Self.annotate(list).sorted { $0.rssi > $1.rssi }
-            scanError = nil
+            if list.contains(where: { $0.ssid != nil || $0.bssid != nil }) { scanError = nil }
             lastScan = Date()
             markCurrent()
         case .failure(let error):
