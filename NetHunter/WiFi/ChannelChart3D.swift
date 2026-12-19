@@ -1,0 +1,181 @@
+import SceneKit
+import SwiftUI
+
+/// The channel chart in 3D: each network gets its own row in depth, so overlapping networks no longer hide each other.
+/// Drag to turn it, scroll or pinch to zoom.
+struct ChannelChart3D: NSViewRepresentable {
+    let networks: [NearbyNetwork]
+    let band: WiFiBand
+
+    final class Coordinator {
+        var key = ""
+        let content = SCNNode()
+        let camera = SCNNode()
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> SCNView {
+        let view = SCNView()
+        view.backgroundColor = .clear
+        view.allowsCameraControl = true
+        view.antialiasingMode = .multisampling4X
+        let scene = SCNScene()
+        scene.rootNode.addChildNode(context.coordinator.content)
+
+        let ambient = SCNNode()
+        ambient.light = SCNLight()
+        ambient.light?.type = .ambient
+        ambient.light?.intensity = 500
+        scene.rootNode.addChildNode(ambient)
+        let sun = SCNNode()
+        sun.light = SCNLight()
+        sun.light?.type = .directional
+        sun.light?.intensity = 800
+        sun.eulerAngles = SCNVector3(-0.9, 0.4, 0)
+        scene.rootNode.addChildNode(sun)
+
+        let camera = context.coordinator.camera
+        camera.camera = SCNCamera()
+        camera.camera?.fieldOfView = 40
+        scene.rootNode.addChildNode(camera)
+        view.scene = scene
+        view.pointOfView = camera
+        return view
+    }
+
+    func updateNSView(_ view: SCNView, context: Context) {
+        let key = band.rawValue + networks.map { "\($0.id)\($0.rssi)\($0.channel)\($0.widthMHz)\($0.isCurrent)" }.joined()
+        guard key != context.coordinator.key else { return }
+        let bandChanged = !context.coordinator.key.hasPrefix(band.rawValue)
+        context.coordinator.key = key
+        build(into: context.coordinator.content)
+        if bandChanged || view.pointOfView === context.coordinator.camera {
+            placeCamera(context.coordinator.camera, rows: networks.count)
+        }
+    }
+
+    // MARK: - Scene
+
+    private var range: ClosedRange<Double> {
+        switch band {
+        case .ghz24: -1...16
+        case .ghz5: 30...180
+        case .ghz6: -3...237
+        case .unknown: 0...1
+        }
+    }
+
+    private var ticks: [Int] {
+        switch band {
+        case .ghz24: Array(1...14)
+        case .ghz5: [36, 44, 52, 60, 100, 108, 116, 124, 132, 140, 149, 157, 165, 173]
+        case .ghz6: Array(stride(from: 1, through: 233, by: 32))
+        case .unknown: []
+        }
+    }
+
+    private let width = 24.0      // scene units for the whole channel range
+    private let height = 6.0      // -100 dBm … -20 dBm
+    private let rowDepth = 1.1
+
+    private func x(_ channel: Double) -> Double {
+        (channel - range.lowerBound) / (range.upperBound - range.lowerBound) * width - width / 2
+    }
+
+    private func y(_ rssi: Int) -> Double {
+        max(0.05, (Double(rssi) + 100) / 80 * height)
+    }
+
+    private func placeCamera(_ camera: SCNNode, rows: Int) {
+        let depth = Double(max(rows, 1)) * rowDepth
+        camera.position = SCNVector3(0, height * 1.6, depth / 2 + 24)
+        camera.look(at: SCNVector3(0, height * 0.3, -depth / 2 + 1))
+    }
+
+    private func build(into root: SCNNode) {
+        root.childNodes.forEach { $0.removeFromParentNode() }
+        // Strongest at the back, so weaker ones in front stay visible.
+        let rows = networks.sorted { $0.rssi > $1.rssi }
+        let depth = Double(max(rows.count, 1)) * rowDepth
+
+        // floor and channel ticks
+        let floor = SCNBox(width: width + 1, height: 0.02, length: depth + 1, chamferRadius: 0)
+        floor.firstMaterial?.diffuse.contents = NSColor.secondaryLabelColor.withAlphaComponent(0.08)
+        let floorNode = SCNNode(geometry: floor)
+        floorNode.position = SCNVector3(0, -0.01, -depth / 2 + rowDepth / 2)
+        root.addChildNode(floorNode)
+        for ch in ticks {
+            let line = SCNBox(width: 0.03, height: 0.01, length: depth + 1, chamferRadius: 0)
+            line.firstMaterial?.diffuse.contents = NSColor.secondaryLabelColor.withAlphaComponent(0.35)
+            let node = SCNNode(geometry: line)
+            node.position = SCNVector3(x(Double(ch)), 0.005, -depth / 2 + rowDepth / 2)
+            root.addChildNode(node)
+            root.addChildNode(label("\(ch)", size: 0.45, color: .secondaryLabelColor,
+                                    at: SCNVector3(x(Double(ch)), 0.05, rowDepth / 2 + 0.9)))
+        }
+        // dBm scale on the left
+        for dbm in stride(from: -90, through: -30, by: 20) {
+            let line = SCNBox(width: width + 1, height: 0.01, length: 0.02, chamferRadius: 0)
+            line.firstMaterial?.diffuse.contents = NSColor.secondaryLabelColor.withAlphaComponent(0.25)
+            let node = SCNNode(geometry: line)
+            node.position = SCNVector3(0, y(dbm), -depth + rowDepth / 2 - 0.5)
+            root.addChildNode(node)
+            root.addChildNode(label("\(dbm) dBm", size: 0.4, color: .secondaryLabelColor,
+                                    at: SCNVector3(-width / 2 - 1.6, y(dbm), -depth + rowDepth / 2 - 0.5)))
+        }
+
+        for (i, n) in rows.enumerated() {
+            let z = -Double(rows.count - 1 - i) * rowDepth
+            let half = Double(n.widthMHz) / 5 / 2
+            let x0 = x(n.center - half), x1 = x(n.center + half)
+            let top = y(n.rssi)
+            let slope = (x1 - x0) * 0.12
+            let path = NSBezierPath()
+            path.move(to: NSPoint(x: x0, y: 0))
+            path.curve(to: NSPoint(x: x0 + slope * 2, y: top),
+                       controlPoint1: NSPoint(x: x0 + slope, y: 0),
+                       controlPoint2: NSPoint(x: x0 + slope, y: top))
+            path.line(to: NSPoint(x: x1 - slope * 2, y: top))
+            path.curve(to: NSPoint(x: x1, y: 0),
+                       controlPoint1: NSPoint(x: x1 - slope, y: top),
+                       controlPoint2: NSPoint(x: x1 - slope, y: 0))
+            path.close()
+            path.flatness = 0.05
+            let shape = SCNShape(path: path, extrusionDepth: rowDepth * 0.6)
+            let color = NSColor(n.isCurrent ? Color.blue : ChannelChart.color(for: n.displayName))
+            let material = SCNMaterial()
+            material.diffuse.contents = color.withAlphaComponent(n.isCurrent ? 0.95 : 0.8)
+            material.lightingModel = .physicallyBased
+            material.roughness.contents = 0.5
+            shape.materials = [material]
+            let node = SCNNode(geometry: shape)
+            node.position = SCNVector3(0, 0, z)
+            root.addChildNode(node)
+
+            let name = n.displayName + (n.isCurrent ? "（接続中）" : "")
+            root.addChildNode(label("\(name)  \(n.rssi)", size: n.isCurrent ? 0.5 : 0.4, color: color,
+                                    at: SCNVector3((x0 + x1) / 2, top + 0.45, z)))
+        }
+    }
+
+    private func label(_ text: String, size: Double, color: NSColor, at position: SCNVector3) -> SCNNode {
+        let geometry = SCNText(string: text, extrusionDepth: 0)
+        geometry.font = NSFont.systemFont(ofSize: 10, weight: .semibold)
+        geometry.flatness = 0.2
+        geometry.firstMaterial?.diffuse.contents = color
+        geometry.firstMaterial?.lightingModel = .constant
+        geometry.firstMaterial?.isDoubleSided = true
+        let node = SCNNode(geometry: geometry)
+        let scale = size / 10
+        node.scale = SCNVector3(scale, scale, scale)
+        // centre the text on its position
+        let (minB, maxB) = node.boundingBox
+        node.pivot = SCNMatrix4MakeTranslation((minB.x + maxB.x) / 2, minB.y, 0)
+        let holder = SCNNode()
+        holder.position = position
+        holder.constraints = [SCNBillboardConstraint()]
+        holder.addChildNode(node)
+        return holder
+    }
+}

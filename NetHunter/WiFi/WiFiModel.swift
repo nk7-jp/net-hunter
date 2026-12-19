@@ -128,9 +128,13 @@ struct NearbyNetwork: Identifiable, Hashable {
     let band: WiFiBand
     let security: String
     var isCurrent: Bool
+    var vendor: String?
+    /// For a hidden network: which visible network the same access point seems to send.
+    var sameDeviceAs: String?
 
     var center: Double { channelCenter(primary: channel, widthMHz: widthMHz, band: band) }
-    var displayName: String { ssid ?? "（非公開）" }
+    var isHidden: Bool { ssid == nil || ssid?.isEmpty == true }
+    var displayName: String { isHidden ? "（非公開）" : ssid! }
 }
 
 @Observable
@@ -248,13 +252,52 @@ final class WiFiModel: NSObject, CLLocationManagerDelegate {
         }.value
         switch result {
         case .success(let list):
-            networks = list.sorted { $0.rssi > $1.rssi }
+            await VendorDatabase.shared.loadIfNeeded()
+            networks = Self.annotate(list).sorted { $0.rssi > $1.rssi }
             scanError = nil
             lastScan = Date()
             markCurrent()
         case .failure(let error):
             scanError = error.localizedDescription
         }
+    }
+
+    /// Adds maker names and, for hidden networks, the visible network whose BSSID sits next to theirs.
+    /// Access points that send several SSIDs usually number their BSSIDs from one base address.
+    private static func annotate(_ list: [NearbyNetwork]) -> [NearbyNetwork] {
+        func value(_ mac: String?) -> UInt64? {
+            guard let mac else { return nil }
+            let parts = mac.split(separator: ":").compactMap { UInt64($0, radix: 16) }
+            guard parts.count == 6 else { return nil }
+            // Ignore the "locally administered" bit, which some APs set on their extra BSSIDs.
+            return parts.reduce(0) { $0 << 8 | $1 } & ~(UInt64(0x02) << 40)
+        }
+        let vendors = VendorDatabase.shared
+        var result = list
+        for i in result.indices {
+            if let b = result[i].bssid {
+                result[i].vendor = vendors.lookup(b)
+                if result[i].vendor == nil && VendorDatabase.isLocallyAdministered(b) {
+                    // Try the same address with the bit cleared (the AP's real maker prefix).
+                    var parts = b.split(separator: ":").map(String.init)
+                    if let first = UInt8(parts[0], radix: 16) {
+                        parts[0] = String(format: "%02x", first & ~0x02)
+                        result[i].vendor = vendors.lookup(parts.joined(separator: ":"))
+                    }
+                }
+            }
+            guard result[i].ssid == nil || result[i].ssid?.isEmpty == true, let v = value(result[i].bssid) else { continue }
+            let near = list
+                .filter { $0.ssid?.isEmpty == false }
+                .compactMap { n -> (NearbyNetwork, UInt64)? in
+                    guard let w = value(n.bssid) else { return nil }
+                    let d = v > w ? v - w : w - v
+                    return d <= 0x20 ? (n, d) : nil
+                }
+                .min { $0.1 < $1.1 }
+            result[i].sameDeviceAs = near?.0.ssid
+        }
+        return result
     }
 
     private func markCurrent() {

@@ -28,6 +28,7 @@ struct LANView: View {
                 Text(message).font(.callout).foregroundStyle(.orange)
             }
 
+            HSplitView {
             Table(scanner.devices.sorted(using: sortOrder), selection: $selection, sortOrder: $sortOrder) {
                 TableColumn("IP アドレス", value: \.ipValue) { d in
                     HStack(spacing: 4) {
@@ -41,6 +42,12 @@ struct LANView: View {
                     Text(d.hostname ?? "-").foregroundStyle(d.hostname == nil ? .secondary : .primary)
                 }
                 .width(min: 120, ideal: 200)
+                TableColumn("正体（推測）", value: \.guessSort) { d in
+                    Text(d.guess ?? (d.openPorts == nil && scanner.scanning ? "調べています…" : "-"))
+                        .foregroundStyle(d.guess == nil ? .secondary : .primary)
+                        .help(d.guess ?? "")
+                }
+                .width(min: 140, ideal: 240)
                 TableColumn("メーカー", value: \.vendorSort) { d in
                     if d.isRandomMAC {
                         Text("ランダム MAC（スマホ・PC など）").foregroundStyle(.secondary)
@@ -75,12 +82,86 @@ struct LANView: View {
                 if scanner.devices.isEmpty && !scanner.scanning {
                     ContentUnavailableView("「スキャン」を押すと、同じネットワークの機器を探します",
                                            systemImage: "network",
-                                           description: Text("各アドレスに ping を1回ずつ送り、ARP テーブルから MAC アドレスを読みます。ping に答えない機器も、たいてい MAC アドレスで見つかります。"))
+                                           description: Text("各アドレスに ping を1回ずつ送り、ARP テーブルから MAC アドレスを読みます。そのあと Bonjour の名乗りと開いているポートから、機器の正体を推測します。行を選ぶと詳しい内容が出ます。"))
                 }
+            }
+            if let id = selection, let device = scanner.devices.first(where: { $0.id == id }) {
+                DeviceDetail(device: device)
+                    .frame(minWidth: 260, idealWidth: 300, maxWidth: 380)
+            }
             }
         }
         .padding()
         .navigationTitle("LAN の機器")
+    }
+}
+
+private struct DeviceDetail: View {
+    let device: LANDevice
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(device.hostname ?? device.ip).font(.title3.bold()).textSelection(.enabled)
+                    Text(device.guess ?? "正体はわかりませんでした").foregroundStyle(.secondary)
+                }
+                section("基本") {
+                    item("IP", device.ip)
+                    item("MAC", device.mac ?? "-")
+                    item("メーカー", device.isRandomMAC ? "ランダム MAC（本当のメーカーは隠されています）" : (device.vendor ?? "-"))
+                    if let host = device.bonjour?.hostName { item("ホスト名", host) }
+                }
+                if let b = device.bonjour {
+                    section("Bonjour で名乗っている内容") {
+                        item("名前", b.names.joined(separator: "、"))
+                        item("サービス", b.types.sorted().joined(separator: " "))
+                        ForEach(b.txt.keys.sorted().filter { Self.usefulTXT.contains($0) }, id: \.self) { key in
+                            item(key, b.txt[key] ?? "")
+                        }
+                    }
+                }
+                section("開いているポート") {
+                    if let ports = device.openPorts {
+                        if ports.isEmpty {
+                            Text("よく使うポートはどれも閉じています").foregroundStyle(.secondary)
+                        }
+                        ForEach(ports, id: \.self) { port in
+                            item("\(port)", DeviceProbe.portName(port))
+                        }
+                    } else {
+                        Text("まだ調べていません").foregroundStyle(.secondary)
+                    }
+                }
+                if let title = device.webTitle {
+                    section("Web の管理画面") {
+                        Text(title).textSelection(.enabled)
+                        Button("ブラウザで開く") {
+                            if let url = URL(string: "http://\(device.ip)") { NSWorkspace.shared.open(url) }
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+        }
+    }
+
+    static let usefulTXT: Set<String> = ["fn", "md", "ty", "model", "am", "product", "manufacturer", "usb_mfg", "usb_mdl", "note", "adminurl", "vendor", "deviceid", "osxvers", "rpmd"]
+
+    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.caption.bold()).foregroundStyle(.secondary)
+            content()
+        }
+    }
+
+    private func item(_ key: String, _ value: String) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(key).foregroundStyle(.secondary).frame(width: 70, alignment: .leading)
+            Text(value).textSelection(.enabled)
+        }
+        .font(.callout)
     }
 }
 
@@ -103,4 +184,5 @@ extension LANDevice {
     var vendorSort: String { isRandomMAC ? "\u{10FFFE}" : (vendor ?? "\u{10FFFF}") }
     var macSort: String { mac ?? "" }
     var latencySort: Double { latencyMs ?? .infinity }
+    var guessSort: String { guess ?? "\u{10FFFF}" }
 }

@@ -1,6 +1,6 @@
 import Foundation
 
-struct LANDevice: Identifiable, Hashable {
+struct LANDevice: Identifiable {
     var id: String { ip }
     let ip: String
     let ipValue: UInt32
@@ -10,11 +10,15 @@ struct LANDevice: Identifiable, Hashable {
     var latencyMs: Double?
     var isSelf = false
     var isGateway = false
+    var bonjour: BonjourInfo?
+    var openPorts: [Int]?        // nil = not checked yet
+    var webTitle: String?
+    var guess: String?
 
     /// Phones and Macs use a random "private" MAC per network; such addresses have the locally administered bit set.
     var isRandomMAC: Bool {
-        guard let first = mac?.split(separator: ":").first, let byte = UInt8(first, radix: 16) else { return false }
-        return byte & 0x02 != 0
+        guard let mac else { return false }
+        return VendorDatabase.isLocallyAdministered(mac)
     }
 }
 
@@ -29,7 +33,8 @@ final class LANScanner {
     var message: String?
     var lastScan: Date?
 
-    private let vendors = VendorDatabase()
+    private let vendors = VendorDatabase.shared
+    private let bonjour = BonjourScanner()
 
     func scan() async {
         guard !scanning else { return }
@@ -76,7 +81,7 @@ final class LANScanner {
         }
 
         // 2. Read the ARP table.
-        let arp = await Self.readARP(interface: ifname)
+        let arp = NetInfo.arpTable(interface: ifname)
         var found: [UInt32: LANDevice] = [:]
         for (ip, mac) in arp where ip > network && ip < broadcast {
             found[ip] = LANDevice(ip: NetInfo.string(ip), ipValue: ip, mac: mac, latencyMs: latency[ip])
@@ -94,7 +99,7 @@ final class LANScanner {
         devices = found.values.sorted { $0.ipValue < $1.ipValue }
         progress = 0.85
 
-        // 3. Names (reverse DNS, then mDNS) and vendors.
+        // 3. Vendors, Bonjour announcements and reverse DNS names (in parallel with Bonjour's few seconds).
         await vendors.loadIfNeeded()
         for i in devices.indices {
             if let mac = devices[i].mac, !devices[i].isRandomMAC {
@@ -102,12 +107,59 @@ final class LANScanner {
             }
         }
         let targets = devices.filter { !$0.isSelf }.map(\.ip)
+        async let bonjourResult = bonjour.scan(seconds: 5)
         await withTaskGroup(of: (String, String?).self) { group in
             for ip in targets { group.addTask { (ip, await Self.hostname(for: ip)) } }
             for await (ip, name) in group {
                 if let name, let i = devices.firstIndex(where: { $0.ip == ip }) { devices[i].hostname = name }
             }
         }
+        let announced = await bonjourResult
+        for (ip, info) in announced where ip > network && ip < broadcast {
+            if let i = devices.firstIndex(where: { $0.ipValue == ip }) {
+                devices[i].bonjour = info
+            } else {
+                // Seen only through Bonjour (no ARP entry yet).
+                devices.append(LANDevice(ip: NetInfo.string(ip), ipValue: ip, bonjour: info))
+            }
+        }
+        let arpAgain = NetInfo.arpTable(interface: ifname)
+        for i in devices.indices {
+            if devices[i].mac == nil, let mac = arpAgain[devices[i].ipValue] {
+                devices[i].mac = mac
+                if !devices[i].isRandomMAC { devices[i].vendor = vendors.lookup(mac) }
+            }
+            if let name = devices[i].bonjour?.displayName, !devices[i].isSelf { devices[i].hostname = name }
+            else if devices[i].hostname == nil, let host = devices[i].bonjour?.hostName {
+                devices[i].hostname = host.hasSuffix(".") ? String(host.dropLast()) : host
+            }
+        }
+        devices.sort { $0.ipValue < $1.ipValue }
+        progress = 0.9
+
+        // 4. Open ports and web page titles.
+        let probeTargets = devices.filter { !$0.isSelf }.map(\.ip)
+        await withTaskGroup(of: (String, [Int], String?).self) { group in
+            for ip in probeTargets {
+                group.addTask {
+                    let ports = await DeviceProbe.openPorts(ip)
+                    var title: String?
+                    for port in [80, 8080] where ports.contains(port) {
+                        title = await DeviceProbe.webTitle(ip, port: port)
+                        if title != nil { break }
+                    }
+                    return (ip, ports, title)
+                }
+            }
+            for await (ip, ports, title) in group {
+                if let i = devices.firstIndex(where: { $0.ip == ip }) {
+                    devices[i].openPorts = ports
+                    devices[i].webTitle = title
+                }
+            }
+        }
+        for i in devices.indices { devices[i].guess = DeviceProbe.guess(devices[i]) }
+
         if vendors.failed { message = (message.map { $0 + " " } ?? "") + "メーカー名の一覧を取得できませんでした。" }
         progress = 1
         lastScan = Date()
@@ -121,28 +173,9 @@ final class LANScanner {
         return Double(r.output[range.upperBound...].prefix { $0.isNumber || $0 == "." })
     }
 
-    nonisolated static func readARP(interface: String) async -> [UInt32: String] {
-        let r = await Shell.run("/usr/sbin/arp", ["-an"])
-        var table: [UInt32: String] = [:]
-        // ? (10.0.0.1) at 0:1a:2b:3c:4d:5e on en0 ifscope [ethernet]
-        for line in r.output.split(separator: "\n") {
-            guard line.contains(" on \(interface) "),
-                  let open = line.firstIndex(of: "("), let close = line.firstIndex(of: ")"),
-                  let ip = NetInfo.parse(String(line[line.index(after: open)..<close])),
-                  let at = line.range(of: " at ") else { continue }
-            let mac = line[at.upperBound...].prefix { $0 != " " }
-            guard mac.contains(":"), mac != "ff:ff:ff:ff:ff:ff" else { continue }
-            table[ip] = NetInfo.normalizeMAC(String(mac))
-        }
-        return table
-    }
-
     nonisolated static func hostname(for ip: String) async -> String? {
         let r = await Shell.run("/usr/bin/dig", ["+short", "+time=1", "+tries=1", "-x", ip])
         if r.status == 0, let name = cleanName(r.output) { return name }
-        // Apple devices and many printers answer multicast DNS with their ".local" name.
-        let m = await Shell.run("/usr/bin/dig", ["+short", "+time=1", "+tries=1", "-p", "5353", "@224.0.0.251", "-x", ip])
-        if m.status == 0, let name = cleanName(m.output) { return name }
         return nil
     }
 

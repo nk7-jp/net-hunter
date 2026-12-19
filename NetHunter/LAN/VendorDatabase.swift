@@ -3,6 +3,7 @@ import Foundation
 /// MAC address prefix → maker name, from Wireshark's "manuf" list. Downloaded once and kept in Application Support.
 @MainActor
 final class VendorDatabase {
+    static let shared = VendorDatabase()
     private var table: [String: String] = [:]
     private(set) var failed = false
     private static let source = URL(string: "https://www.wireshark.org/download/automated/data/manuf")!
@@ -42,17 +43,25 @@ final class VendorDatabase {
         var result: [String: String] = [:]
         for line in text.split(separator: "\n") where !line.hasPrefix("#") {
             let fields = line.split(separator: "\t", omittingEmptySubsequences: true)
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty }
             guard fields.count >= 2 else { continue }
             let prefix = fields[0]
             guard prefix.count == 8, !prefix.contains("/") else { continue }   // 3-byte prefixes only
             let name = fields.count >= 3 ? fields[2] : fields[1]
-            result[prefix.uppercased()] = String(name)
+            result[prefix.uppercased()] = name
         }
         return result
     }
 
     func lookup(_ mac: String) -> String? {
-        let key = mac.uppercased().prefix(8)
+        let key = NetInfo.normalizeMAC(mac).uppercased().prefix(8)
         return table[String(key)]
+    }
+
+    /// True when the address is a random ("private") or locally assigned one, which has no maker.
+    static func isLocallyAdministered(_ mac: String) -> Bool {
+        guard let first = mac.split(separator: ":").first, let byte = UInt8(first, radix: 16) else { return false }
+        return byte & 0x02 != 0
     }
 }

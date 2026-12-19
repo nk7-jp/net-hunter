@@ -4,6 +4,7 @@ import SwiftUI
 struct WiFiView: View {
     @Environment(WiFiModel.self) private var model
     @State private var band: WiFiBand = .ghz5
+    @AppStorage("channelChart3D") private var chart3D = true
 
     var body: some View {
         ScrollView {
@@ -26,9 +27,22 @@ struct WiFiView: View {
                             }
                             .pickerStyle(.segmented)
                             .frame(width: 260)
+                            Picker("", selection: $chart3D) {
+                                Text("2D").tag(false)
+                                Text("3D").tag(true)
+                            }
+                            .pickerStyle(.segmented)
+                            .frame(width: 100)
                         }
-                        ChannelChart(networks: model.networks.filter { $0.band == band }, band: band)
-                            .frame(height: 260)
+                        if chart3D {
+                            ChannelChart3D(networks: model.networks.filter { $0.band == band }, band: band)
+                                .frame(height: 380)
+                            Text("ドラッグで回転、スクロールで拡大。強いネットワークほど奥に並びます。")
+                                .font(.caption).foregroundStyle(.secondary)
+                        } else {
+                            ChannelChart(networks: model.networks.filter { $0.band == band }, band: band)
+                                .frame(height: 260)
+                        }
                     }
                 }
                 NetworkTable()
@@ -211,9 +225,16 @@ private struct NetworkTable: View {
                         HStack(spacing: 4) {
                             if n.isCurrent { Image(systemName: "checkmark.circle.fill").foregroundStyle(.blue) }
                             Text(n.displayName).fontWeight(n.isCurrent ? .bold : .regular)
+                                .foregroundStyle(n.isHidden ? .secondary : .primary)
+                            if let same = n.sameDeviceAs {
+                                Text("← \(same) と同じ機器").font(.caption).foregroundStyle(.orange)
+                            }
                         }
+                        .help(n.isHidden
+                              ? "SSID を出していないネットワークです。macOS では本当の名前は読めません。BSSID が近い公開ネットワークがあれば、同じ機器が出していると推測して表示します。"
+                              : "")
                     }
-                    .width(min: 140, ideal: 200)
+                    .width(min: 140, ideal: 240)
                     TableColumn("RSSI", value: \.rssi) { n in
                         HStack(spacing: 6) {
                             SignalBar(rssi: n.rssi)
@@ -225,6 +246,10 @@ private struct NetworkTable: View {
                     TableColumn("ch", value: \.channel) { n in Text("\(n.channel)").monospacedDigit() }.width(40)
                     TableColumn("幅", value: \.widthMHz) { n in Text("\(n.widthMHz) MHz") }.width(70)
                     TableColumn("セキュリティ", value: \.security).width(min: 80, ideal: 110)
+                    TableColumn("メーカー") { n in
+                        Text(n.vendor ?? "-").foregroundStyle(n.vendor == nil ? .secondary : .primary)
+                    }
+                    .width(min: 80, ideal: 140)
                     TableColumn("BSSID") { n in Text(n.bssid ?? "-").monospaced().foregroundStyle(.secondary) }
                         .width(min: 120, ideal: 140)
                 }
