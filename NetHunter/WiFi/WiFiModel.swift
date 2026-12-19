@@ -35,7 +35,7 @@ func phyName(_ mode: CWPHYMode) -> String {
     case .mode11ac: "802.11ac（Wi-Fi 5）"
     case .mode11ax: "802.11ax（Wi-Fi 6/6E）"
     case .modeNone: "-"
-    @unknown default: "802.11be（Wi-Fi 7）など"
+    default: "802.11be（Wi-Fi 7）など"
     }
 }
 
@@ -50,7 +50,7 @@ func securityName(_ security: CWSecurity) -> String {
     case .wpaEnterprise, .wpaEnterpriseMixed, .wpa2Enterprise, .enterprise: "WPA2 エンタープライズ"
     case .wpa3Enterprise: "WPA3 エンタープライズ"
     case .unknown: "?"
-    @unknown default: "その他"
+    default: "その他"
     }
 }
 

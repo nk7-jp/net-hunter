@@ -60,7 +60,7 @@ final class VendorDatabase {
     }
 
     /// True when the address is a random ("private") or locally assigned one, which has no maker.
-    static func isLocallyAdministered(_ mac: String) -> Bool {
+    nonisolated static func isLocallyAdministered(_ mac: String) -> Bool {
         guard let first = mac.split(separator: ":").first, let byte = UInt8(first, radix: 16) else { return false }
         return byte & 0x02 != 0
     }
