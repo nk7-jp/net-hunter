@@ -30,18 +30,12 @@ struct WiFiView: View {
                             Picker("", selection: $chartStyle) {
                                 Text("山").tag("hump")
                                 Text("帯").tag("lanes")
-                                Text("3D").tag("3d")
                             }
                             .pickerStyle(.segmented)
-                            .frame(width: 150)
+                            .frame(width: 110)
                         }
                         let inBand = model.networks.filter { $0.band == band }
                         switch chartStyle {
-                        case "3d":
-                            ChannelChart3D(networks: inBand, band: band)
-                                .frame(height: 380)
-                            Text("ドラッグで回転、スクロールで拡大。強いネットワークほど奥に並びます。")
-                                .font(.caption).foregroundStyle(.secondary)
                         case "lanes":
                             ChannelLanes(networks: inBand, band: band)
                             Text("1行に1つのネットワーク。横棒が使っているチャンネルの範囲、色が電波の強さ（緑 -60 以上・黄・橙・赤 -80 未満）です。")
