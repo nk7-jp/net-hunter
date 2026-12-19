@@ -44,8 +44,8 @@ struct SpeedTestView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("計測先").font(.caption).foregroundStyle(.secondary)
                     Text(model.current?.server ?? "-").font(.title3.bold())
-                    if let r = model.current, let ssid = r.ssid {
-                        Text("\(ssid)　\(r.band ?? "") ch \(r.channel ?? 0)　\(r.rssi ?? 0) dBm")
+                    if let r = model.current, r.rssi != nil {
+                        Text("\(r.ssid ?? "（名前不明）")　\(r.band ?? "") ch \(r.channel ?? 0)　\(r.rssi ?? 0) dBm")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -78,7 +78,7 @@ struct SpeedTestView: View {
                     }
                     .width(80)
                     TableColumn("Wi-Fi") { r in
-                        Text(r.ssid.map { "\($0)　\(r.band ?? "") ch\(r.channel ?? 0)　\(r.rssi ?? 0) dBm" } ?? "有線・不明")
+                        Text(r.rssi.map { "\(r.ssid ?? "（名前不明）")　\(r.band ?? "") ch\(r.channel ?? 0)　\($0) dBm" } ?? "有線・不明")
                             .foregroundStyle(.secondary)
                     }
                     .width(min: 160, ideal: 260)
