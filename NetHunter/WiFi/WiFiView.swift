@@ -4,7 +4,7 @@ import SwiftUI
 struct WiFiView: View {
     @Environment(WiFiModel.self) private var model
     @State private var band: WiFiBand = .ghz5
-    @AppStorage("channelChartStyle") private var chartStyle = "hump"
+    @AppStorage("channelChartStyle") private var chartStyle = "lanes"
 
     var body: some View {
         ScrollView {
@@ -28,8 +28,8 @@ struct WiFiView: View {
                             .pickerStyle(.segmented)
                             .frame(width: 260)
                             Picker("", selection: $chartStyle) {
-                                Text("山").tag("hump")
                                 Text("帯").tag("lanes")
+                                Text("山").tag("hump")
                             }
                             .pickerStyle(.segmented)
                             .frame(width: 110)
