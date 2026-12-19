@@ -19,6 +19,8 @@ open NetHunter.xcodeproj
 
 Xcode で ⌘R を押すと起動する。署名は「Sign to Run Locally」なので、Apple Developer Program は不要。
 
+コマンドでビルドするなら `scripts/build.sh`。リポジトリ直下に `.signing-team`（Apple Development 証明書のチーム ID を1行）を置くと、その証明書で署名する。ad hoc 署名だとビルドし直すたびに位置情報の許可が外れるので、無料の Apple アカウントでも証明書を作っておくとよい（Xcode › Settings › Accounts › Manage Certificates）。`.signing-team` は git に入らない。
+
 初回の起動時に位置情報の許可を求められる。macOS では、位置情報を許可しないと Wi-Fi のネットワーク名（SSID）と BSSID が読めない。あとから変える場合は、システム設定 › プライバシーとセキュリティ › 位置情報サービス で設定する。
 
 ## ツール
