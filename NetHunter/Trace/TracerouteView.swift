@@ -18,7 +18,7 @@ struct TracerouteView: View {
                 .fixedSize()
                 Picker("方式", selection: $model.proto) {
                     ForEach(TraceProtocol.allCases) { p in
-                        Text(p.title).tag(p).disabled(p == .tcp && model.useIPv6)
+                        Text(p.title).tag(p)
                     }
                 }
                 .fixedSize()
@@ -42,9 +42,9 @@ struct TracerouteView: View {
             }
 
             if model.hops.isEmpty && !model.running {
-                Text("相手までに通るルーターを順にたどり、それぞれの応答時間とネットワーク（会社）を表示します。大学など UDP が止められている所では ICMP か TCP 443 を選んでください。")
+                Text("相手までに通るルーターを順にたどり、それぞれの応答時間とネットワーク（会社）を表示します。大学など UDP が止められている所では ICMP を選んでください。")
                     .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                Spacer()
             } else {
                 if !model.segments.isEmpty { RouteStrip(segments: model.segments) }
                 if !model.findings.isEmpty {
@@ -53,14 +53,15 @@ struct TracerouteView: View {
                             Label(f, systemImage: "info.circle").labelStyle(.titleAndIcon)
                         }
                     }
-                    .fixedSize(horizontal: false, vertical: true)
                 }
                 HopChart(hops: model.hops, floor: model.floor)
                     .frame(height: 140)
                 HopTable()
+                    .frame(minHeight: 160, maxHeight: .infinity)
             }
         }
         .padding()
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .navigationTitle("traceroute（経路）")
     }
 }

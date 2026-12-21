@@ -18,6 +18,7 @@ targets:
       - sdk: CoreWLAN.framework
       - sdk: CoreLocation.framework
       - sdk: MapKit.framework
+      - sdk: CoreBluetooth.framework
     info:
       path: NetHunter/Info.plist
       properties:
@@ -26,6 +27,7 @@ targets:
         LSApplicationCategoryType: public.app-category.utilities
         NSLocationUsageDescription: Wi-Fi のネットワーク名（SSID）と BSSID を表示し、速度テストの地図に現在地を示すために、位置情報を使います。位置情報は保存も送信もしません。
         NSLocationWhenInUseUsageDescription: Wi-Fi のネットワーク名（SSID）と BSSID を表示し、速度テストの地図に現在地を示すために、位置情報を使います。位置情報は保存も送信もしません。
+        NSBluetoothAlwaysUsageDescription: 周りの Bluetooth 機器を一覧にするために Bluetooth を使います。見つけた機器の情報は保存も送信もしません。
         NSLocalNetworkUsageDescription: 同じネットワークにある機器を調べるために、ローカルネットワークにアクセスします。
         NSBonjourServices:
           - _airplay._tcp

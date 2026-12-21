@@ -57,7 +57,7 @@ struct IPInfoView: View {
                         }
                         InfoRow("IPv4", s.ipv4.map { "\($0) / \(s.prefixLength ?? 0)" } ?? "-", mono: true)
                         InfoRow("サブネットマスク", s.subnetMask ?? "-", mono: true)
-                        InfoRow("MAC", s.macAddress ?? "-", mono: true)
+                        InfoRow("MAC", (s.macAddress ?? "-") + (s.macIsPrivate ? "（プライベートアドレス）" : ""), mono: true)
                         InfoRow("MTU", s.mtu.map { "\($0) バイト" + ($0 < 1500 ? "（小さめ）" : "") } ?? "-")
                         if let m = s.media { InfoRow("リンク", m) }
                     }

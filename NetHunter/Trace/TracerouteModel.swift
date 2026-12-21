@@ -1,13 +1,13 @@
 import Foundation
 
 enum TraceProtocol: String, CaseIterable, Identifiable {
-    case icmp, udp, tcp
+    // TCP needs packet capture (root), so only ICMP and UDP are offered.
+    case icmp, udp
     var id: String { rawValue }
     var title: String {
         switch self {
         case .icmp: "ICMP（ping と同じ）"
         case .udp: "UDP（標準）"
-        case .tcp: "TCP 443（Web と同じ）"
         }
     }
 }
@@ -83,12 +83,7 @@ final class TracerouteModel {
 
         let path = useIPv6 ? "/usr/sbin/traceroute6" : "/usr/sbin/traceroute"
         var args = ["-n", "-q", "3", "-w", "2", "-m", "30"]
-        switch (proto, useIPv6) {
-        case (.icmp, _): args.append("-I")
-        case (.tcp, false): args += ["-P", "tcp", "-p", "443"]
-        case (.tcp, true): args.append("-I")   // traceroute6 has no TCP mode
-        case (.udp, _): break
-        }
+        if proto == .icmp { args.append("-I") }
         args.append(host)
 
         runID += 1
@@ -149,6 +144,14 @@ final class TracerouteModel {
             return
         }
         if trimmed.contains("Warning:") { return }
+        if trimmed.contains("No route to host") || trimmed.contains("Network is unreachable") {
+            message = useIPv6 ? "この接続では IPv6 が使えません（IPv6 のインターネットにつながっていません）" : "相手への経路がありません（ネットワークにつながっていない可能性）"
+            return
+        }
+        if trimmed.contains("pcap") || trimmed.contains("Operation not permitted") {
+            message = "この方式は管理者権限が要るため使えません。ICMP を選んでください"
+            return
+        }
         if trimmed.contains("unknown host") || trimmed.contains("nodename nor servname") {
             message = "名前を引けませんでした: \(target)"
             return

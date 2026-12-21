@@ -1,4 +1,5 @@
 import Foundation
+import CoreWLAN
 
 struct IPv6Entry: Identifiable, Hashable {
     var id: String { address }
@@ -42,6 +43,7 @@ struct ConnectionSnapshot {
         guard let local = ipv4, let ext = external4.ip else { return nil }
         return local != ext
     }
+    var macIsPrivate: Bool { macAddress.map { VendorDatabase.isLocallyAdministered($0) } ?? false }
     var hasGlobalIPv6: Bool { ipv6.contains { $0.kind != "リンクローカル" } }
 }
 
@@ -76,8 +78,16 @@ final class IPInfoModel {
             Self.applyIfconfig((await ifc).output, to: &s)
             Self.applyDHCP(await packet, to: &s)
             if let gw = route.gateway, let gwValue = NetInfo.parse(gw) {
-                s.routerMAC = NetInfo.arpTable(interface: ifname)[gwValue]
+                // Make sure the router is in the ARP table, then read it (any interface index, in case of scoped entries).
+                _ = await Shell.run("/sbin/ping", ["-c", "1", "-t", "1", "-q", gw])
+                s.routerMAC = NetInfo.arpTable(interface: ifname)[gwValue] ?? NetInfo.arpTable(interface: "")[gwValue]
             }
+            // Inside the app, ifconfig and getifaddrs may show the placeholder 02:00:00:00:00:00; CoreWLAN gives the address in use.
+            if s.macAddress == nil || s.macAddress == Self.placeholderMAC {
+                s.macAddress = CWWiFiClient.shared().interface(withName: ifname)?.hardwareAddress()
+                    ?? NetInfo.macAddress(of: ifname)
+            }
+            if s.macAddress == Self.placeholderMAC { s.macAddress = nil }
             s.serviceName = Self.serviceName(for: ifname, in: (await order).output)
             if let service = s.serviceName {
                 let manual = await Shell.run("/usr/sbin/networksetup", ["-getdnsservers", service])
@@ -104,6 +114,8 @@ final class IPInfoModel {
         snapshot = s
         lastUpdate = Date()
     }
+
+    nonisolated static let placeholderMAC = "02:00:00:00:00:00"
 
     nonisolated static func network(of ip: String?) async -> ASNInfo? {
         guard let ip else { return nil }

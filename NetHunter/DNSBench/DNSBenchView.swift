@@ -22,10 +22,10 @@ struct DNSBenchView: View {
             if model.rows.isEmpty {
                 Text("今使っている DNS と、Cloudflare・Google・Quad9 などの公開 DNS に同じ名前（google.com など 10 件）を問い合わせて、答えが返るまでの時間を比べます。UDP 53 番と、暗号化された DoH（HTTPS）の両方を測ります。")
                     .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                Spacer()
             } else {
                 if let s = model.summary {
-                    Text(s).font(.title3.bold()).fixedSize(horizontal: false, vertical: true)
+                    Text(s).font(.title3.bold())
                 }
                 let measured = model.ranked.filter { $0.median != nil }
                 if !measured.isEmpty {
@@ -69,10 +69,10 @@ struct DNSBenchView: View {
                 }
                 Text("DNS を変えるときは システム設定 → ネットワーク → 使っている接続の「詳細」→ DNS で設定できます。DoH を使うには、ブラウザの「セキュア DNS」設定か、DoH の構成プロファイルを入れます。")
                     .font(.caption).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding()
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .navigationTitle("DNS 速度比べ")
     }
 
