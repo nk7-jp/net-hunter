@@ -140,8 +140,23 @@ struct ServerLocationPanel: View {
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 7) {
                 row("サーバーの場所", info.place.map { "\($0.city)（\(info.colo ?? "")）" } ?? info.colo ?? "-")
                 row("接続方式", [info.ipVersion, info.httpProtocol?.uppercased()].compactMap { $0 }.joined(separator: "・"))
-                row("ネットワーク", info.asName.map { "\($0)（AS\(info.asn ?? "?")）" } ?? "-")
-                row("自分の IP アドレス", info.ip ?? "-")
+                GridRow {
+                    Text("ネットワーク").foregroundStyle(.secondary)
+                    HStack(spacing: 4) {
+                        Text(info.asName ?? "-").textSelection(.enabled)
+                        if let asn = info.asn, let url = URL(string: "https://radar.cloudflare.com/as\(asn)") {
+                            Link("AS\(asn)", destination: url).help("Cloudflare Radar で開く")
+                        }
+                    }
+                }
+                GridRow {
+                    Text("自分の IP アドレス").foregroundStyle(.secondary)
+                    if let ip = info.ip, let url = URL(string: "https://radar.cloudflare.com/ip/\(ip)") {
+                        Link(ip, destination: url).help("Cloudflare Radar で開く")
+                    } else {
+                        Text("-")
+                    }
+                }
                 row("国・地域", info.country ?? "-")
                 row("現在地", location.coordinate != nil ? "地図に表示（保存しません）"
                     : location.allowed ? "取得中…" : "位置情報が許可されていないため出しません")
