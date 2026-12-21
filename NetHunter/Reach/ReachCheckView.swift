@@ -24,7 +24,7 @@ struct ReachCheckView: View {
                         Text("通る \(ok)　通らない \(ng)").foregroundStyle(.secondary)
                     }
                 }
-                Text("このネットワークから外へ、どの種類の通信が出られるかを確かめます。TCP は portquiz.net（全ポートで待っているテスト用サーバー）、UDP は STUN・DNS・NTP・QUIC で返事が来るかで判断します。VPN を使っていると、VPN の外ではなく中の結果になります。")
+                Text("このネットワークから外へ、どの種類の通信が出られるかを確かめます。TCP は portquiz.net（全ポートで待っている外部のテスト用サーバー）に HTTP で話しかけて返事が来るか（つながってすぐ切られる場合は「通らない」）、UDP は STUN・DNS・NTP・QUIC で返事が来るかで判断します。VPN を使っていると、VPN の外ではなく中の結果になります。")
                     .font(.callout).foregroundStyle(.secondary)
 
                 ForEach(groups, id: \.self) { group in

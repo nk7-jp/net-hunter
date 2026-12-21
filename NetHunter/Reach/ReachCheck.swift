@@ -7,7 +7,9 @@ enum ReachOutcome: Equatable {
 
 struct ReachItem: Identifiable {
     enum Kind {
-        case tcp(host: String, port: UInt16)
+        case tcp(host: String, port: UInt16)          // portquiz.net: send an HTTP request, expect "HTTP/"
+        case tls(host: String, port: UInt16)          // a finished TLS handshake proves the path
+        case banner(host: String, port: UInt16, prefix: String)   // server speaks first, e.g. "SSH-"
         case stun(host: String, port: UInt16)
         case dnsUDP(server: String)
         case ntp(host: String)
@@ -38,17 +40,18 @@ final class ReachCheckModel {
     static func makeItems() -> [ReachItem] {
         let quiz = "portquiz.net"
         return [
-            ReachItem(id: "web", group: "Web", title: "HTTPS（TCP 443）", use: "ふつうの Web", kind: .tcp(host: "cloudflare.com", port: 443)),
+            ReachItem(id: "web", group: "Web", title: "HTTPS（TCP 443）", use: "ふつうの Web", kind: .tls(host: "cloudflare.com", port: 443)),
             ReachItem(id: "h3", group: "Web", title: "HTTP/3・QUIC（UDP 443）", use: "速い Web、WARP の MASQUE 方式", kind: .http3),
             ReachItem(id: "http", group: "Web", title: "HTTP（TCP 80）", use: "暗号化なしの Web", kind: .tcp(host: quiz, port: 80)),
             ReachItem(id: "stun-g", group: "通話", title: "STUN（UDP 19302・Google）", use: "LINE・Meet・Discord などの通話の接続確立", kind: .stun(host: "stun.l.google.com", port: 19302)),
             ReachItem(id: "stun-cf", group: "通話", title: "STUN（UDP 3478）", use: "通話・ビデオ会議（標準ポート）", kind: .stun(host: "stun.cloudflare.com", port: 3478)),
             ReachItem(id: "dns", group: "DNS", title: "DNS（UDP 53・1.1.1.1）", use: "外の DNS サーバーを直接使う", kind: .dnsUDP(server: "1.1.1.1")),
-            ReachItem(id: "dot", group: "DNS", title: "DNS over TLS（TCP 853）", use: "暗号化 DNS（Android のプライベート DNS など）", kind: .tcp(host: "1.1.1.1", port: 853)),
+            ReachItem(id: "dot", group: "DNS", title: "DNS over TLS（TCP 853）", use: "暗号化 DNS（Android のプライベート DNS など）", kind: .tls(host: "1.1.1.1", port: 853)),
             ReachItem(id: "doh", group: "DNS", title: "DNS over HTTPS", use: "暗号化 DNS（ブラウザ・WARP）", kind: .doh),
             ReachItem(id: "ntp", group: "その他", title: "NTP（UDP 123）", use: "時刻合わせ", kind: .ntp(host: "time.apple.com")),
-            ReachItem(id: "ssh", group: "リモート", title: "SSH（TCP 22）", use: "サーバーへのログイン、git", kind: .tcp(host: quiz, port: 22)),
+            ReachItem(id: "ssh", group: "リモート", title: "SSH（TCP 22・github.com）", use: "サーバーへのログイン、git", kind: .banner(host: "github.com", port: 22, prefix: "SSH-")),
             ReachItem(id: "rdp", group: "リモート", title: "リモートデスクトップ（TCP 3389）", use: "Windows のリモートデスクトップ", kind: .tcp(host: quiz, port: 3389)),
+            ReachItem(id: "tv", group: "リモート", title: "TeamViewer（TCP 5938）", use: "TeamViewer", kind: .tls(host: "router1.teamviewer.com", port: 5938)),
             ReachItem(id: "vnc", group: "リモート", title: "VNC・画面共有（TCP 5900）", use: "Mac の画面共有など", kind: .tcp(host: quiz, port: 5900)),
             ReachItem(id: "ovpn", group: "VPN", title: "OpenVPN（TCP 1194）", use: "OpenVPN", kind: .tcp(host: quiz, port: 1194)),
             ReachItem(id: "pptp", group: "VPN", title: "PPTP（TCP 1723）", use: "古い VPN", kind: .tcp(host: quiz, port: 1723)),
@@ -89,7 +92,12 @@ final class ReachCheckModel {
     nonisolated static func check(_ kind: ReachItem.Kind) async -> (ReachOutcome, String?) {
         switch kind {
         case .tcp(let host, let port):
-            return await tcp(host, port) ? (.ok, nil) : (.blocked, nil)
+            let request = Data("GET / HTTP/1.0\r\nHost: \(host)\r\n\r\n".utf8)
+            return await exchange(host, port, send: request, expect: "HTTP/")
+        case .tls(let host, let port):
+            return await exchange(host, port, send: nil, expect: nil, tls: true)
+        case .banner(let host, let port, let prefix):
+            return await exchange(host, port, send: nil, expect: prefix)
         case .stun(let host, let port):
             var request = Data([0x00, 0x01, 0x00, 0x00, 0x21, 0x12, 0xA4, 0x42])
             request.append(contentsOf: (0..<12).map { _ in UInt8.random(in: 0...255) })
@@ -120,22 +128,58 @@ final class ReachCheckModel {
         }
     }
 
-    nonisolated static func tcp(_ host: String, _ port: UInt16, timeout: Double = 4) async -> Bool {
-        let connection = NWConnection(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port)!, using: .tcp)
+    /// Connects and, when asked, sends a request and checks the first bytes of the reply.
+    /// Some firewalls accept every connection and only cut it once data flows, so a bare connect proves nothing.
+    nonisolated static func exchange(_ host: String, _ port: UInt16, send: Data?, expect: String?,
+                                     tls: Bool = false, timeout: Double = 5) async -> (ReachOutcome, String?) {
+        let parameters: NWParameters = tls ? .tls : .tcp
+        let connection = NWConnection(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port)!, using: parameters)
         return await withCheckedContinuation { continuation in
             let once = Once()
+            var connected = false
+            func finish(_ outcome: ReachOutcome, _ note: String?) {
+                once.run { connection.cancel(); continuation.resume(returning: (outcome, note)) }
+            }
             connection.stateUpdateHandler = { state in
                 switch state {
-                case .ready: once.run { connection.cancel(); continuation.resume(returning: true) }
-                case .failed, .waiting: once.run { connection.cancel(); continuation.resume(returning: false) }
+                case .ready:
+                    connected = true
+                    guard let expect else { finish(.ok, nil); return }
+                    if let send { connection.send(content: send, completion: .contentProcessed { _ in }) }
+                    connection.receive(minimumIncompleteLength: 1, maximumLength: 512) { data, _, isComplete, error in
+                        if let data, !data.isEmpty {
+                            let text = String(decoding: data.prefix(16), as: UTF8.self)
+                            finish(text.hasPrefix(expect) ? .ok : .unknown, text.hasPrefix(expect) ? nil : "想定外の応答")
+                        } else if error != nil || isComplete {
+                            finish(.blocked, "接続後に切断（ファイアウォールの検査）")
+                        }
+                    }
+                case .failed(let error):
+                    finish(.blocked, tls && connected ? "暗号化の確立に失敗" : Self.describe(error))
+                case .waiting(let error):
+                    finish(.blocked, Self.describe(error))
                 default: break
                 }
             }
             connection.start(queue: .global())
             DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
-                once.run { connection.cancel(); continuation.resume(returning: false) }
+                finish(.blocked, connected ? "接続できたが応答なし" : "応答なし")
             }
         }
+    }
+
+    nonisolated static func describe(_ error: NWError) -> String {
+        if case .posix(let code) = error {
+            switch code {
+            case .ECONNREFUSED: return "拒否された"
+            case .ECONNRESET: return "切断された"
+            case .ETIMEDOUT: return "応答なし"
+            case .ENETUNREACH, .EHOSTUNREACH: return "届かない"
+            default: break
+            }
+        }
+        if case .tls = error { return "暗号化の確立に失敗" }
+        return "つながらない"
     }
 
     /// Sends one datagram and waits for one back.
