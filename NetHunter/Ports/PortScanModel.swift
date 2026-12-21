@@ -23,13 +23,13 @@ final class PortScanModel {
     var resolved: String?
     private var task: Task<Void, Never>?
 
-    static let common: [Int] = [20, 21, 22, 23, 25, 53, 67, 80, 81, 88, 110, 111, 119, 123, 135, 137, 139, 143, 161, 389, 443, 445,
+    nonisolated static let common: [Int] = [20, 21, 22, 23, 25, 53, 67, 80, 81, 88, 110, 111, 119, 123, 135, 137, 139, 143, 161, 389, 443, 445,
                                 465, 500, 515, 548, 554, 587, 631, 853, 873, 993, 995, 1080, 1194, 1433, 1521, 1723, 1883, 1900,
                                 2049, 3000, 3128, 3306, 3389, 3478, 4443, 5000, 5001, 5060, 5222, 5353, 5432, 5900, 5938, 6379,
                                 6881, 7000, 7547, 8000, 8008, 8009, 8080, 8081, 8443, 8554, 8888, 9000, 9100, 9200, 10000,
                                 25565, 27017, 32400, 49152, 62078]
 
-    static let serviceNames: [Int: String] = [
+    nonisolated static let serviceNames: [Int: String] = [
         20: "FTP データ", 21: "FTP", 22: "SSH", 23: "Telnet", 25: "SMTP（メール送信）", 53: "DNS", 67: "DHCP", 80: "HTTP（Web）",
         81: "HTTP（別）", 88: "Kerberos", 110: "POP3", 111: "RPC", 119: "NNTP", 123: "NTP", 135: "Windows RPC", 137: "NetBIOS",
         139: "NetBIOS（ファイル共有）", 143: "IMAP", 161: "SNMP", 389: "LDAP", 443: "HTTPS（Web）", 445: "SMB（ファイル共有）",
