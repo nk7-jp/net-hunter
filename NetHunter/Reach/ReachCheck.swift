@@ -136,14 +136,14 @@ final class ReachCheckModel {
         let connection = NWConnection(host: NWEndpoint.Host(host), port: NWEndpoint.Port(rawValue: port)!, using: parameters)
         return await withCheckedContinuation { continuation in
             let once = Once()
-            var connected = false
-            func finish(_ outcome: ReachOutcome, _ note: String?) {
+            let connected = Flag()
+            let finish: @Sendable (ReachOutcome, String?) -> Void = { outcome, note in
                 once.run { connection.cancel(); continuation.resume(returning: (outcome, note)) }
             }
             connection.stateUpdateHandler = { state in
                 switch state {
                 case .ready:
-                    connected = true
+                    connected.set()
                     guard let expect else { finish(.ok, nil); return }
                     if let send { connection.send(content: send, completion: .contentProcessed { _ in }) }
                     connection.receive(minimumIncompleteLength: 1, maximumLength: 512) { data, _, isComplete, error in
@@ -155,7 +155,7 @@ final class ReachCheckModel {
                         }
                     }
                 case .failed(let error):
-                    finish(.blocked, tls && connected ? "暗号化の確立に失敗" : Self.describe(error))
+                    finish(.blocked, tls && connected.value ? "暗号化の確立に失敗" : Self.describe(error))
                 case .waiting(let error):
                     finish(.blocked, Self.describe(error))
                 default: break
@@ -163,7 +163,7 @@ final class ReachCheckModel {
             }
             connection.start(queue: .global())
             DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
-                finish(.blocked, connected ? "接続できたが応答なし" : "応答なし")
+                finish(.blocked, connected.value ? "接続できたが応答なし" : "応答なし")
             }
         }
     }
@@ -223,6 +223,14 @@ final class ReachCheckModel {
         }
         return used == nil ? (.blocked, nil) : (.blocked, "\(used!) で接続（QUIC は通らず）")
     }
+}
+
+/// A thread-safe yes/no.
+final class Flag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var on = false
+    func set() { lock.lock(); on = true; lock.unlock() }
+    var value: Bool { lock.lock(); defer { lock.unlock() }; return on }
 }
 
 /// Runs a block only the first time, from any thread.
