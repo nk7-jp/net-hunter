@@ -4,3 +4,4 @@ DerivedData/
 .DS_Store
 xcuserdata/
 NetHunter/Info.plist
+.signing-team

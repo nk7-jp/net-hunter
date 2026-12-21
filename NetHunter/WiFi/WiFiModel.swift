@@ -132,10 +132,12 @@ struct NearbyNetwork: Identifiable, Hashable {
     var vendor: String?
     /// For a hidden network: which visible network the same access point seems to send.
     var sameDeviceAs: String?
+    /// macOS gave no names at all in this scan (no location permission, or the app is in the background).
+    var namesWithheld = false
 
     var center: Double { channelCenter(primary: channel, widthMHz: widthMHz, band: band) }
-    var isHidden: Bool { ssid == nil || ssid?.isEmpty == true }
-    var displayName: String { isHidden ? "（非公開）" : ssid! }
+    var isHidden: Bool { !namesWithheld && (ssid == nil || ssid?.isEmpty == true) }
+    var displayName: String { namesWithheld ? "（名前不明）" : isHidden ? "（非公開）" : ssid! }
 }
 
 @Observable
@@ -148,6 +150,8 @@ final class WiFiModel: NSObject, CLLocationManagerDelegate {
     var lastScan: Date?
     var scanError: String?
     var autoScan = true
+    /// Set during a speed test: scanning briefly takes the radio off the network and slows transfers.
+    var scansPaused = false
     var locationAllowed = false
     var locationDenied = false
 
@@ -171,7 +175,7 @@ final class WiFiModel: NSObject, CLLocationManagerDelegate {
         Task { await scan() }
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self else { return }
+                guard let self, !self.scansPaused else { return }
                 Task { await self.scan() }
             }
         }
@@ -198,7 +202,7 @@ final class WiFiModel: NSObject, CLLocationManagerDelegate {
     private func onTick() {
         refreshCurrent()
         tick += 1
-        if autoScan && tick % 10 == 0 && !scanning {
+        if autoScan && !scansPaused && tick % 10 == 0 && !scanning {
             Task { await scan() }
         }
     }
@@ -260,9 +264,13 @@ final class WiFiModel: NSObject, CLLocationManagerDelegate {
         switch result {
         case .success(let list):
             // macOS leaves out every SSID and BSSID while the app has not been in front yet.
-            if !list.isEmpty && list.allSatisfy({ $0.ssid == nil && $0.bssid == nil }) && locationAllowed {
-                scanError = "ネットワーク名を取得できませんでした（アプリが裏にあると起きます）。ウインドウをクリックすると取り直します。"
-                if networks.contains(where: { !$0.isHidden }) { return }   // keep the last named results
+            var list = list
+            if !list.isEmpty && list.allSatisfy({ $0.ssid == nil && $0.bssid == nil }) {
+                scanError = locationAllowed
+                    ? "ネットワーク名を取得できませんでした（アプリが裏にあると起きます）。ウインドウをクリックすると取り直します。"
+                    : "位置情報が許可されていないので、ネットワーク名が出ません。"
+                if networks.contains(where: { !$0.isHidden && !$0.namesWithheld }) { return }   // keep the last named results
+                for i in list.indices { list[i].namesWithheld = true }
             }
             await VendorDatabase.shared.loadIfNeeded()
             networks = Self.annotate(list).sorted { $0.rssi > $1.rssi }
@@ -314,14 +322,17 @@ final class WiFiModel: NSObject, CLLocationManagerDelegate {
 
     private func markCurrent() {
         let c = current
+        var currentID: String?
+        if let b = c.bssid, networks.contains(where: { $0.bssid == b }) {
+            currentID = networks.first { $0.bssid == b }?.id
+        } else if c.connected {
+            // Without BSSIDs: same channel and band (and SSID when known), closest in strength.
+            currentID = networks
+                .filter { $0.channel == c.channel && $0.band == c.band && (c.ssid == nil || $0.ssid == nil || c.ssid == $0.ssid) }
+                .min { abs($0.rssi - c.rssi) < abs($1.rssi - c.rssi) }?.id
+        }
         for i in networks.indices {
-            let n = networks[i]
-            let match: Bool
-            if let b = c.bssid, let nb = n.bssid {
-                match = b == nb
-            } else {
-                match = c.connected && n.channel == c.channel && n.band == c.band && (c.ssid == nil || c.ssid == n.ssid)
-            }
+            let match = networks[i].id == currentID
             if networks[i].isCurrent != match { networks[i].isCurrent = match }
         }
     }
