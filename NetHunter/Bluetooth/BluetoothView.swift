@@ -102,7 +102,7 @@ struct BluetoothView: View {
                             .width(min: 70, ideal: 110)
                         TableColumn("電波") { d in
                             HStack(spacing: 6) {
-                                SignalBar(rssi: d.rssi).frame(width: 40, height: 6)
+                                BLESignalBar(rssi: d.rssi).frame(width: 40, height: 6)
                                 Text("\(d.rssi)").monospacedDigit()
                             }
                             .opacity(context.date.timeIntervalSince(d.lastSeen) > 10 ? 0.4 : 1)
@@ -133,7 +133,7 @@ struct BluetoothView: View {
     }
 }
 
-private struct SignalBar: View {
+private struct BLESignalBar: View {
     let rssi: Int
     var body: some View {
         GeometryReader { g in
