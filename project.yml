@@ -17,14 +17,15 @@ targets:
     dependencies:
       - sdk: CoreWLAN.framework
       - sdk: CoreLocation.framework
+      - sdk: MapKit.framework
     info:
       path: NetHunter/Info.plist
       properties:
         CFBundleDisplayName: Net Hunter
         CFBundleName: Net Hunter
         LSApplicationCategoryType: public.app-category.utilities
-        NSLocationUsageDescription: Wi-Fi のネットワーク名（SSID）と BSSID を表示するために、位置情報を使います。
-        NSLocationWhenInUseUsageDescription: Wi-Fi のネットワーク名（SSID）と BSSID を表示するために、位置情報を使います。
+        NSLocationUsageDescription: Wi-Fi のネットワーク名（SSID）と BSSID を表示し、速度テストの地図に現在地を示すために、位置情報を使います。位置情報は保存も送信もしません。
+        NSLocationWhenInUseUsageDescription: Wi-Fi のネットワーク名（SSID）と BSSID を表示し、速度テストの地図に現在地を示すために、位置情報を使います。位置情報は保存も送信もしません。
         NSLocalNetworkUsageDescription: 同じネットワークにある機器を調べるために、ローカルネットワークにアクセスします。
         NSBonjourServices:
           - _airplay._tcp

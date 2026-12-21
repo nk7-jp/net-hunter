@@ -1,11 +1,12 @@
 import Foundation
 
 enum SpeedEngine: String, CaseIterable, Identifiable, Codable {
-    case cloudflare, apple
+    case staged, cloudflare, apple
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .cloudflare: "Cloudflare"
+        case .staged: "Cloudflare（段階式）"
+        case .cloudflare: "Cloudflare（並列）"
         case .apple: "Apple（networkQuality）"
         }
     }
@@ -13,6 +14,7 @@ enum SpeedEngine: String, CaseIterable, Identifiable, Codable {
 
 enum SpeedPhase: Equatable {
     case idle, latency, download, upload, apple, done
+    case stage(String)   // e.g. "下り 10 MB（3/6）"
     case failed(String)
 
     var title: String {
@@ -22,6 +24,7 @@ enum SpeedPhase: Equatable {
         case .download: "下りを測っています"
         case .upload: "上りを測っています"
         case .apple: "networkQuality で測っています（20秒ほど）"
+        case .stage(let step): "\(step)を測っています"
         case .done: "完了"
         case .failed(let message): message
         }
@@ -107,12 +110,18 @@ final class ByteCounter: NSObject, URLSessionDataDelegate, URLSessionTaskDelegat
 @Observable
 @MainActor
 final class SpeedTestModel {
-    var engine: SpeedEngine = .cloudflare
+    var engine: SpeedEngine = .staged
     var phase: SpeedPhase = .idle
     var points: [ThroughputPoint] = []
     var current: SpeedResult?
     var liveMbps: Double?
     var history: [SpeedResult] = []
+    // staged test
+    var stages: [StageRow] = []
+    var requestPoints: [RequestPoint] = []
+    var latencyPoints: [LatencyPoint] = []
+    var serverInfo: ServerInfo?
+    var loadKind = "下り中"   // what the latency probes are measuring under
 
     private var task: Task<Void, Never>?
     private let base = "https://speed.cloudflare.com"
@@ -120,7 +129,7 @@ final class SpeedTestModel {
 
     var running: Bool {
         switch phase {
-        case .latency, .download, .upload, .apple: true
+        case .latency, .download, .upload, .apple, .stage: true
         default: false
         }
     }
@@ -136,6 +145,9 @@ final class SpeedTestModel {
         guard !running else { return }
         points = []
         liveMbps = nil
+        requestPoints = []
+        latencyPoints = []
+        stages = engine == .staged ? Self.stagePlan.enumerated().map { StageRow(id: $0.offset, spec: $0.element) } : []
         var result = SpeedResult(engine: engine)
         if wifi.connected {
             result.ssid = wifi.ssid
@@ -156,7 +168,8 @@ final class SpeedTestModel {
             }
             if waited > 0 { try? await Task.sleep(for: .seconds(1)) }
             switch engine {
-            case .cloudflare: await runCloudflare()
+            case .staged: await runStaged()
+            case .cloudflare: await loadServerInfo(); await runCloudflare()
             case .apple: await runApple()
             }
             if case .done = phase, let r = current {
@@ -170,6 +183,9 @@ final class SpeedTestModel {
     func cancel() {
         task?.cancel()
         task = nil
+        for i in stages.indices where stages[i].status == .running {
+            stages[i].status = .failed
+        }
         phase = .failed("中止しました")
     }
 
@@ -230,7 +246,7 @@ final class SpeedTestModel {
     struct SpeedError: Error { let message: String }
 
     /// One empty request; returns the round trip without the server's own processing time.
-    private func probe(_ session: URLSession) async throws -> (Double, String?) {
+    func probe(_ session: URLSession) async throws -> (Double, String?) {
         let url = URL(string: "\(base)/__down?bytes=0")!
         var request = URLRequest(url: url)
         request.cachePolicy = .reloadIgnoringLocalCacheData
@@ -349,13 +365,13 @@ final class SpeedTestModel {
 
     // MARK: - helpers
 
-    private func median(_ values: [Double]) -> Double? {
+    func median(_ values: [Double]) -> Double? {
         guard !values.isEmpty else { return nil }
         let s = values.sorted()
         return s.count % 2 == 1 ? s[s.count / 2] : (s[s.count / 2 - 1] + s[s.count / 2]) / 2
     }
 
-    private func jitter(_ values: [Double]) -> Double? {
+    func jitter(_ values: [Double]) -> Double? {
         guard values.count > 1 else { return nil }
         return zip(values.dropFirst(), values).map { abs($0 - $1) }.reduce(0, +) / Double(values.count - 1)
     }

@@ -8,6 +8,7 @@ struct SpeedTestView: View {
 
     var body: some View {
         @Bindable var model = model
+        ScrollView {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Picker("計測先", selection: $model.engine) {
@@ -45,12 +46,15 @@ struct SpeedTestView: View {
                     Text("計測先").font(.caption).foregroundStyle(.secondary)
                     Text(model.current?.server ?? "-").font(.title3.bold())
                     if let r = model.current, r.rssi != nil {
-                        Text("\(r.ssid ?? "（名前不明）")　\(r.band ?? "") ch \(r.channel ?? 0)　\(r.rssi ?? 0) dBm")
-                            .font(.caption).foregroundStyle(.secondary)
+                        Text("\(r.ssid ?? "（名前不明）")\n\(r.band ?? "") ch \(r.channel ?? 0)　\(r.rssi ?? 0) dBm")
+                            .font(.caption).foregroundStyle(.secondary).fixedSize()
                     }
                 }
             }
 
+            if model.engine == .staged && !model.stages.isEmpty {
+                stagedDetails
+            } else if model.engine == .cloudflare || model.engine == .apple {
             GroupBox {
                 Chart(model.points) { p in
                     LineMark(x: .value("秒", p.seconds), y: .value("Mbps", p.mbps))
@@ -61,6 +65,14 @@ struct SpeedTestView: View {
                 .chartXAxisLabel("秒")
                 .chartYAxisLabel("Mbps")
                 .frame(height: 200)
+            }
+            }
+
+            if let info = model.serverInfo, model.current?.engine != .apple {
+                GroupBox("サーバーの場所") { ServerLocationPanel(info: info).padding(4) }
+            }
+            if let r = model.current, model.phase == .done, !UsageHint.from(r).isEmpty {
+                GroupBox("用途の目安") { UsageHints(hints: UsageHint.from(r)).padding(4) }
             }
 
             GroupBox("履歴") {
@@ -86,11 +98,33 @@ struct SpeedTestView: View {
                 .contextMenu(forSelectionType: SpeedResult.ID.self) { ids in
                     Button("削除", role: .destructive) { model.deleteHistory(ids) }
                 }
-                .frame(minHeight: 160)
+                .frame(height: 240)
             }
         }
         .padding()
+        }
         .navigationTitle("速度テスト")
+    }
+
+    @ViewBuilder private var stagedDetails: some View {
+        let sizes = { (upload: Bool) in model.stages.filter { $0.spec.upload == upload }.map(\.sizeLabel) }
+        GroupBox("段階ごとの計測") {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .top, spacing: 18) {
+                    RequestDots(direction: "下り", points: model.requestPoints.filter { $0.direction == "下り" },
+                                sizes: sizes(false), result: model.current?.downMbps, color: .blue)
+                    RequestDots(direction: "上り", points: model.requestPoints.filter { $0.direction == "上り" },
+                                sizes: sizes(true), result: model.current?.upMbps, color: .purple)
+                }
+                StageTable(stages: model.stages)
+                Text("1回ずつ大きさを上げて送受信し、1回にかかった時間から速度を出します。1回が1秒を超えたら、それより大きい段階は省きます。結果は10 ms 以上かかった回の上位10%の手前（90パーセンタイル）です。")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(4)
+        }
+        GroupBox("応答時間の変化") {
+            LatencyTimeline(points: model.latencyPoints).padding(4)
+        }
     }
 
     private func fmt(_ v: Double?, digits: Int = 1) -> String {
