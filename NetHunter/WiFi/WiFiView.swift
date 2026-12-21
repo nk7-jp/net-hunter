@@ -219,7 +219,7 @@ private struct NetworkTable: View {
                         Text("最終スキャン \(last.formatted(date: .omitted, time: .standard))")
                             .font(.caption).foregroundStyle(.secondary)
                     }
-                    Toggle("10秒ごとに自動", isOn: $model.autoScan).toggleStyle(.checkbox)
+                    Toggle("\(model.autoScanInterval)秒ごとに自動", isOn: $model.autoScan).toggleStyle(.checkbox)
                     Button("スキャン") { Task { await model.scan() } }
                         .disabled(model.scanning)
                 }
