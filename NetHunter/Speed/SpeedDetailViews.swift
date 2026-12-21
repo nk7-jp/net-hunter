@@ -140,6 +140,7 @@ struct ServerLocationPanel: View {
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 7) {
                 row("サーバーの場所", info.place.map { "\($0.city)（\(info.colo ?? "")）" } ?? info.colo ?? "-")
                 row("接続方式", [info.ipVersion, info.httpProtocol?.uppercased()].compactMap { $0 }.joined(separator: "・"))
+                row("ネットワーク", info.asName.map { "\($0)（AS\(info.asn ?? "?")）" } ?? "-")
                 row("自分の IP アドレス", info.ip ?? "-")
                 row("国・地域", info.country ?? "-")
                 row("現在地", location.coordinate != nil ? "地図に表示（保存しません）"

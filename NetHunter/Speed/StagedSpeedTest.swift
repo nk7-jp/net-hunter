@@ -69,6 +69,8 @@ struct ServerInfo {
     var country: String?
     var ip: String?
     var httpProtocol: String?
+    var asn: String?
+    var asName: String?
 
     var ipVersion: String? { ip.map { $0.contains(":") ? "IPv6" : "IPv4" } }
     var place: ColoPlace? { colo.flatMap { ColoPlace.table[$0] } }
@@ -247,6 +249,10 @@ extension SpeedTestModel {
         }
         serverInfo = ServerInfo(colo: fields["colo"], country: fields["loc"], ip: fields["ip"], httpProtocol: fields["http"])
         if current?.server == nil { current?.server = fields["colo"] }
+        if let ip = fields["ip"], let (asn, name) = await ASNLookup.lookup(ip) {
+            serverInfo?.asn = asn
+            serverInfo?.asName = name
+        }
     }
 
     func runStaged() async {
