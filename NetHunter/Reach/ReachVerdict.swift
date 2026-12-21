@@ -81,7 +81,9 @@ extension ReachCheckModel {
         if fails("dns") {
             list.append(ReachVerdict(id: "外の DNS（1.1.1.1 など）", level: passes("doh") || passes("dot") ? .limited : .blocked,
                                      reason: "53 番で直接は問い合わせできません",
-                                     workaround: passes("doh") || passes("dot") ? "DNS over HTTPS / TLS なら使えます" : nil))
+                                     workaround: passes("doh") && passes("dot") ? "DNS over HTTPS / TLS なら使えます"
+                                        : passes("doh") ? "DNS over HTTPS なら使えます（DNS over TLS は止められています）"
+                                        : passes("dot") ? "DNS over TLS なら使えます" : nil))
         }
         if fails("ntp") {
             list.append(ReachVerdict(id: "時刻合わせ（NTP）", level: .limited, reason: "外の時刻サーバーに届きません",

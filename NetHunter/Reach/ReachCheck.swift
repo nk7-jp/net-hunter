@@ -12,6 +12,7 @@ struct ReachItem: Identifiable {
         case banner(host: String, port: UInt16, prefix: String)   // server speaks first, e.g. "SSH-"
         case stun(host: String, port: UInt16)
         case dnsUDP(server: String)
+        case dot(server: String)                      // a DNS answer over TLS, not just the handshake
         case ntp(host: String)
         case http3
         case doh
@@ -46,7 +47,7 @@ final class ReachCheckModel {
             ReachItem(id: "stun-g", group: "通話", title: "STUN（UDP 19302・Google）", use: "LINE・Meet・Discord などの通話の接続確立", kind: .stun(host: "stun.l.google.com", port: 19302)),
             ReachItem(id: "stun-cf", group: "通話", title: "STUN（UDP 3478）", use: "通話・ビデオ会議（標準ポート）", kind: .stun(host: "stun.cloudflare.com", port: 3478)),
             ReachItem(id: "dns", group: "DNS", title: "DNS（UDP 53・1.1.1.1）", use: "外の DNS サーバーを直接使う", kind: .dnsUDP(server: "1.1.1.1")),
-            ReachItem(id: "dot", group: "DNS", title: "DNS over TLS（TCP 853）", use: "暗号化 DNS（Android のプライベート DNS など）", kind: .tls(host: "1.1.1.1", port: 853)),
+            ReachItem(id: "dot", group: "DNS", title: "DNS over TLS（TCP 853）", use: "暗号化 DNS（Android のプライベート DNS など）", kind: .dot(server: "1.1.1.1")),
             ReachItem(id: "doh", group: "DNS", title: "DNS over HTTPS", use: "暗号化 DNS（ブラウザ・WARP）", kind: .doh),
             ReachItem(id: "ntp", group: "その他", title: "NTP（UDP 123）", use: "時刻合わせ", kind: .ntp(host: "time.apple.com")),
             ReachItem(id: "ssh", group: "リモート", title: "SSH（TCP 22・github.com）", use: "サーバーへのログイン、git", kind: .banner(host: "github.com", port: 22, prefix: "SSH-")),
@@ -103,13 +104,13 @@ final class ReachCheckModel {
             request.append(contentsOf: (0..<12).map { _ in UInt8.random(in: 0...255) })
             guard let reply = await udp(host, port, request) else { return (.blocked, "応答なし") }
             return reply.count >= 2 && reply[0] == 0x01 && reply[1] == 0x01 ? (.ok, nil) : (.unknown, "想定外の応答")
+        case .dot(let server):
+            let q = dnsQuery()
+            var framed = Data([UInt8(q.count >> 8), UInt8(q.count & 0xff)])
+            framed.append(q)
+            return await exchange(server, 853, send: framed, expect: "", tls: true)
         case .dnsUDP(let server):
-            var q = Data([0x12, 0x34, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])
-            for label in ["cloudflare", "com"] {
-                q.append(UInt8(label.utf8.count))
-                q.append(contentsOf: Array(label.utf8))
-            }
-            q.append(contentsOf: [0x00, 0x00, 0x01, 0x00, 0x01])
+            let q = dnsQuery()
             guard let reply = await udp(server, 53, q) else { return (.blocked, "応答なし") }
             return reply.count >= 2 && reply[0] == 0x12 && reply[1] == 0x34 ? (.ok, nil) : (.unknown, "想定外の応答")
         case .ntp(let host):
@@ -166,6 +167,17 @@ final class ReachCheckModel {
                 finish(.blocked, connected.value ? "接続できたが応答なし" : "応答なし")
             }
         }
+    }
+
+    /// A query for cloudflare.com A, id 0x1234.
+    nonisolated static func dnsQuery() -> Data {
+        var q = Data([0x12, 0x34, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])
+        for label in ["cloudflare", "com"] {
+            q.append(UInt8(label.utf8.count))
+            q.append(contentsOf: Array(label.utf8))
+        }
+        q.append(contentsOf: [0x00, 0x00, 0x01, 0x00, 0x01])
+        return q
     }
 
     nonisolated static func describe(_ error: NWError) -> String {
