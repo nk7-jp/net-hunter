@@ -1,0 +1,66 @@
+import SwiftUI
+
+struct ReachCheckView: View {
+    @Environment(ReachCheckModel.self) private var model
+
+    private var groups: [String] {
+        var seen: [String] = []
+        for item in model.items where !seen.contains(item.group) { seen.append(item.group) }
+        return seen
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Button(model.running ? "確かめています…" : "確かめる") { Task { await model.run() } }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(model.running)
+                    if model.running { ProgressView().controlSize(.small) }
+                    Spacer()
+                    let ok = model.items.filter { $0.outcome == .ok }.count
+                    let ng = model.items.filter { $0.outcome == .blocked }.count
+                    if model.lastRun != nil {
+                        Text("通る \(ok)　通らない \(ng)").foregroundStyle(.secondary)
+                    }
+                }
+                Text("このネットワークから外へ、どの種類の通信が出られるかを確かめます。TCP は portquiz.net（全ポートで待っているテスト用サーバー）、UDP は STUN・DNS・NTP・QUIC で返事が来るかで判断します。VPN を使っていると、VPN の外ではなく中の結果になります。")
+                    .font(.callout).foregroundStyle(.secondary)
+
+                ForEach(groups, id: \.self) { group in
+                    GroupBox(group) {
+                        VStack(spacing: 6) {
+                            ForEach(model.items.filter { $0.group == group }) { item in
+                                HStack(alignment: .firstTextBaseline) {
+                                    icon(item.outcome).frame(width: 22)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(item.title).bold()
+                                        Text(item.use).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    if let note = item.note { Text(note).font(.caption).foregroundStyle(.secondary) }
+                                    Text(item.ms.map { String(format: "%.0f ms", $0) } ?? "")
+                                        .monospacedDigit().foregroundStyle(.secondary).frame(width: 64, alignment: .trailing)
+                                }
+                            }
+                        }
+                        .padding(4)
+                    }
+                }
+            }
+            .padding()
+        }
+        .navigationTitle("通信チェック")
+    }
+
+    @ViewBuilder
+    private func icon(_ outcome: ReachOutcome) -> some View {
+        switch outcome {
+        case .pending: Image(systemName: "circle").foregroundStyle(.tertiary)
+        case .running: ProgressView().controlSize(.mini)
+        case .ok: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+        case .blocked: Image(systemName: "xmark.octagon.fill").foregroundStyle(.red)
+        case .unknown: Image(systemName: "questionmark.circle.fill").foregroundStyle(.orange)
+        }
+    }
+}
