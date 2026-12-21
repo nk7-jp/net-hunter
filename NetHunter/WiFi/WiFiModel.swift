@@ -149,7 +149,11 @@ final class WiFiModel: NSObject, CLLocationManagerDelegate {
     var scanning = false
     var lastScan: Date?
     var scanError: String?
-    var autoScan = true
+    /// Repeat the scan every `autoScanInterval` seconds. Off by default; the choice is remembered.
+    var autoScan = UserDefaults.standard.bool(forKey: "wifiAutoScan") {
+        didSet { UserDefaults.standard.set(autoScan, forKey: "wifiAutoScan") }
+    }
+    let autoScanInterval = 30
     /// Set during a speed test: scanning briefly takes the radio off the network and slows transfers.
     var scansPaused = false
     var locationAllowed = false
@@ -202,7 +206,7 @@ final class WiFiModel: NSObject, CLLocationManagerDelegate {
     private func onTick() {
         refreshCurrent()
         tick += 1
-        if autoScan && !scansPaused && tick % 10 == 0 && !scanning {
+        if autoScan && !scansPaused && tick % autoScanInterval == 0 && !scanning {
             Task { await scan() }
         }
     }
